@@ -940,6 +940,27 @@ describe('sidekick rules', () => {
     expect(repo.listRules()).toEqual([]);
   });
 
+  test('confirming a mix of valid and invalid rules is a 400 that saves nothing', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    const invalid = { match: {}, action: { kind: 'archive' }, source: 'x' };
+    const res = await post(`/api/batches/${batchId}/rules`, { rules: [ALL, invalid] });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toContain('did not say which emails');
+    expect(await rulesOf()).toEqual([]);
+  });
+
+  test('a batch that fails to load on confirm saves nothing, so a retry cannot duplicate', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    await runner().idle(batchId);
+    withParser(new FakeRuleParser()); // restart: new runner, same repo
+    vi.spyOn(runner(), 'resume').mockRejectedValue(new Error('gmail down'));
+    const res = await post(`/api/batches/${batchId}/rules`, { rules: [ALL] });
+    expect(res.ok).toBe(false);
+    expect(await rulesOf()).toEqual([]);
+  });
+
   test('confirming on an applied batch saves the rule but moves nothing', async () => {
     withParser(new FakeRuleParser());
     const { batchId } = await start();

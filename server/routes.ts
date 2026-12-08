@@ -415,13 +415,13 @@ export function apiRoutes(deps: ApiDeps): Hono {
     // Gmail labels are valid targets too; a failed lookup just leaves the enabled folders.
     const labels = await services.mail()?.listLabels().catch(() => [] as string[]) ?? [];
     const { rules, problems } = validateNewRules(b.rules, [...new Set([...names, ...labels])]);
-    if (rules.length === 0) throw bad(problems[0] ?? 'rules must be a non-empty array');
-    const saved = repo.addRules(rules);
+    if (problems.length > 0 || rules.length === 0) throw bad(problems.join(' ') || 'rules must be a non-empty array');
     const rt = services.runtime();
-    // Re-read: the status can have changed while the labels loaded.
-    const open = OPEN.includes(known(id)) && !!rt;
-    if (!open) return c.json<RuleSaveResult>({ saved, moved: 0, batchOpen: false });
-    await ensureLoaded(rt, id);
+    // Load the batch before saving, so a load failure persists nothing.
+    if (rt && OPEN.includes(known(id))) await ensureLoaded(rt, id);
+    const saved = repo.addRules(rules);
+    // Re-read: the status can have changed while the batch loaded.
+    if (!rt || !OPEN.includes(known(id))) return c.json<RuleSaveResult>({ saved, moved: 0, batchOpen: false });
     return c.json<RuleSaveResult>({ saved, moved: rt.runner.applyRules(id), batchOpen: true });
   }));
 
