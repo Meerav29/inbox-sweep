@@ -27,7 +27,7 @@ Copy `.env.example` to `.env` (or run `npm run doctor -- --init-env` to do it) a
 
 1. **Google:** a client ID and secret for your own OAuth client from the Google Cloud console. [Step-by-step](docs/details.md#google).
 2. **TypeSafe:** an API key from [typesafe.ai](https://typesafe.ai/) so Jev can make the decisions.
-3. **Anthropic (optional):** an API key so each card can say why it's asking. Claude Haiku writes that text, and cards still work without it.
+3. **Anthropic (optional):** an API key so each card can say why it's asking, and so you can type your own [sorting rules](#sorting-rules). Claude Haiku writes that text, and cards still work without it.
 
 Run `npm run doctor` to check each key and the Gmail connection. It prints the exact redirect URI to give Google.
 
@@ -40,6 +40,7 @@ Do your first run with **Dry run** ticked on Home. You'll see every decision wit
 - **Sure archives:** clear junk, or an old notice whose moment has passed (an expired code, a delivery that already arrived), is archived right away.
 - **Review cards:** if Jev isn't sure, you get a card with its top three guesses and how confident it is in each.
 - **Important mail:** anything that looks like it needs you goes to the front of the queue and stays in your inbox.
+- **Your rules:** anything you've told the [rule bar](#sorting-rules) applies on top of this, but never to mail that needs you.
 - **The board:** at the end of a batch you can drag anything to a different place, and folder moves only happen when you press **Apply**.
 
 ![The end-of-batch board](docs/screenshots/board.png)
@@ -52,7 +53,9 @@ The Home screen keeps a running count of what's been archived, filed and asked.
 
 A bar at the bottom of the session and review screens lets you teach inbox-sweep your own rules in plain English, like "all PSE&G notices should be archived". The batch board is also the live feed: each email shows who put it there, Jev or you.
 
-It needs `ANTHROPIC_API_KEY` in your `.env` to turn your sentence into a rule. Without the key, the bar says so and everything else works as before. In fake mode, try "Archive everything from northwind.example.com".
+It needs `ANTHROPIC_API_KEY` in your `.env` to turn your sentence into a rule. Without the key, the bar says so and everything else works as before. In fake mode there is no key, so the bar understands one canned sentence: "Archive everything from northwind.example.com".
+
+Examples: "archive anything from news.example.com", "never archive mail from my landlord", "file receipts from fabrikam.example.com into Receipts". A rule can match a sender or domain, subject words and a minimum age, and can archive, keep in inbox, file into a folder, or block archiving. [How rules work](docs/details.md#sorting-rules).
 
 Rules only propose. Each rule shows a preview first (what it matches, and any emails held back as too important to move). When you press Apply rule, matching emails in the current batch become proposals on the board, and nothing leaves your inbox until you approve them there. Saved rules also apply to later batches, and you can delete them from the **Rules** chip in the header.
 

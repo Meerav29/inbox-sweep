@@ -24,7 +24,7 @@ TYPESAFE_API_KEY=...
 
 ### Anthropic
 
-This key is optional. An Anthropic key lets each review card explain why it's asking and summarize important emails; without one, cards still work, just without that text. Claude writes that helper text (details under Privacy and the generative UI section). To use it, create a key in the [Anthropic Console](https://console.anthropic.com/) and put it in `.env`:
+This key is optional. An Anthropic key lets each review card explain why it's asking and summarize important emails, and lets you type [sorting rules](#sorting-rules) in plain English. Without one, cards still work, just without that text, and the rule bar says it needs a key. Claude writes that helper text (details under Privacy and the generative UI section). To use it, create a key in the [Anthropic Console](https://console.anthropic.com/) and put it in `.env`:
 
 ```
 ANTHROPIC_API_KEY=...
@@ -158,6 +158,22 @@ curl -X PUT http://localhost:8787/api/settings \
 ```
 
 Typing "Archive" as a folder name anywhere means the archive action, not a label called Archive.
+
+## Sorting rules
+
+The bar at the bottom of the session and review screens turns a plain-English instruction into a rule. Claude (the `CLAUDE_MODEL` model) only reads your message and the names of your enabled folders and Gmail labels, never email content. The parser is in [`server/claude/ruleParser.ts`](../server/claude/ruleParser.ts) and the matching in [`server/policy/rules.ts`](../server/policy/rules.ts).
+
+**Shape of a rule.** A match on at least one of: sender address, sender domain (subdomains count, lookalikes don't), subject words (any of them), and a minimum age in days; and one action: `archive`, `keep` (stay in the inbox), `file` into a folder, or `never_archive`. Rules are saved in the local SQLite database (`rules` table). Up to 2,000 characters per message.
+
+**Rules only propose.** A matching email becomes a proposal on the board, so nothing leaves your inbox until you press **Apply** there. The same goes for later batches, which read the current rule set as they are sorted.
+
+**Guards win.** A rule never moves mail that looks like a payment or money matter, reads as written by a person, looks important or needs a reply, or that Jev couldn't read. The preview lists those as held back, with the reason.
+
+**Precedence.** `never_archive` cancels archive rules and archive outcomes for the emails it matches; file and keep rules still apply. If rules disagree, `never_archive` wins, then the newest rule.
+
+**What a rule never changes.** Emails you already decided on, and emails that were applied, skipped or failed. Deleting a rule stops it applying from then on and does not undo decisions already made.
+
+**Applying to the current batch** re-reads the answers Jev already gave, so it makes no new Jev calls. Rules saved on a finished batch only affect future batches. Rule-driven moves are recorded as Jev's, not yours.
 
 ## How the generative UI works
 
