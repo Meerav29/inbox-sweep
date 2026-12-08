@@ -6,6 +6,7 @@ import { FolderCombo } from '../cards/parts';
 import { boardColumns, colVars } from '../components/LiveBoard';
 import { destLabel } from '../components/destLabel';
 import { StatusPill } from '../components/Pill';
+import { Sidekick } from '../components/Sidekick';
 import { useBatch } from '../useBatch';
 import { NOTHING_LEFT, folderChoices } from './Session';
 
@@ -275,74 +276,79 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
         </div>
       </div>
       {shownError && <p className="err board-err" role="alert">{shownError}</p>}
-      {!readOnly && canMove && (
-        selMovable ? (
-          <div className="moveto" role="group" aria-label="Move to…">
-            <span className="mlbl">Move <b>{selMovable.subject}</b> to</span>
-            {columns.filter((c) => c.dest !== selMovable.dest).map((c) => (
-              <button key={c.dest} type="button" className="btn" onClick={() => move(selMovable.threadId, c.dest)}>{destLabel(c.dest)}</button>
+      <div className={readOnly ? undefined : 'bmain'}>
+        {!readOnly && <aside className="leftcol" aria-label="Sidekick"><Sidekick key={batchId} batchId={batchId} /></aside>}
+        <div className="bcontent">
+          {!readOnly && canMove && (
+            selMovable ? (
+              <div className="moveto" role="group" aria-label="Move to…">
+                <span className="mlbl">Move <b>{selMovable.subject}</b> to</span>
+                {columns.filter((c) => c.dest !== selMovable.dest).map((c) => (
+                  <button key={c.dest} type="button" className="btn" onClick={() => move(selMovable.threadId, c.dest)}>{destLabel(c.dest)}</button>
+                ))}
+                <FolderPicker folders={folders} onPick={(name) => move(selMovable.threadId, folderDest(name))} />
+                <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Cancel</button>
+              </div>
+            ) : (
+              <div className="moveto tools">
+                <span className="hint">Tap a card to move it, or drag it.</span>
+                <FolderPicker folders={folders} includeArchive={false} onPick={addColumn} />
+              </div>
+            )
+          )}
+          <div className="board review" aria-label="Where everything's going">
+            {columns.map((c) => (
+              <div key={c.dest} className={`col${over === c.dest ? ' over' : ''}`} data-testid="board-col" data-dest={c.dest} style={colVars(c.dest)}
+                onDragOver={canMove ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.dest) setOver(c.dest); } : undefined}
+                onDragLeave={canMove ? () => setOver((o) => (o === c.dest ? null : o)) : undefined}
+                onDrop={canMove ? (e) => {
+                  e.preventDefault();
+                  setOver(null);
+                  const id = e.dataTransfer.getData('text/plain') || dragId.current;
+                  dragId.current = null;
+                  if (id) void move(id, c.dest);
+                } : undefined}>
+                <h4>{destLabel(c.dest)} <i>{c.items.length}</i></h4>
+                {c.items.map(renderChip)}
+              </div>
             ))}
-            <FolderPicker folders={folders} onPick={(name) => move(selMovable.threadId, folderDest(name))} />
-            <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Cancel</button>
           </div>
-        ) : (
-          <div className="moveto tools">
-            <span className="hint">Tap a card to move it, or drag it.</span>
-            <FolderPicker folders={folders} includeArchive={false} onPick={addColumn} />
-          </div>
-        )
-      )}
-      <div className="board review" aria-label="Where everything's going">
-        {columns.map((c) => (
-          <div key={c.dest} className={`col${over === c.dest ? ' over' : ''}`} data-testid="board-col" data-dest={c.dest} style={colVars(c.dest)}
-            onDragOver={canMove ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.dest) setOver(c.dest); } : undefined}
-            onDragLeave={canMove ? () => setOver((o) => (o === c.dest ? null : o)) : undefined}
-            onDrop={canMove ? (e) => {
-              e.preventDefault();
-              setOver(null);
-              const id = e.dataTransfer.getData('text/plain') || dragId.current;
-              dragId.current = null;
-              if (id) void move(id, c.dest);
-            } : undefined}>
-            <h4>{destLabel(c.dest)} <i>{c.items.length}</i></h4>
-            {c.items.map(renderChip)}
-          </div>
-        ))}
-      </div>
-      {applySteps.length > 0 && (
-        <ul className="applying" data-testid="applying" aria-live="polite">
-          {applySteps.map((s) => <li key={s.label}>{s.done ? `${s.label} ✓` : `${s.label}…`}</li>)}
-        </ul>
-      )}
-      {!readOnly && view && (
-        <div className="actions" data-testid="actions">
-          {view.status === 'applied' ? (
-            <>
-              <button type="button" className="btn dark" disabled={busy} onClick={nextBatch}>Next batch</button>
-              <button type="button" className="btn" disabled={busy} onClick={onHome}>End session</button>
-            </>
-          ) : view.status === 'discarded' ? (
-            <span className="hint">This batch was discarded.</span>
-          ) : view.status !== 'reviewing' ? (
-            view.status === 'applying' ? <span className="hint">Applying…</span> : null
-          ) : confirmDiscard ? (
-            <>
-              <span className="hint">Discard this batch? Its proposed moves won't happen.</span>
-              <button type="button" className="btn dark" disabled={busy} onClick={discard}>Yes, discard</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setConfirmDiscard(false)}>Keep it</button>
-            </>
-          ) : (
-            <>
-              {hasFailed
-                ? <button type="button" className="btn dark" disabled={applying} onClick={apply}>Retry failed</button>
-                : <button type="button" className="btn dark" disabled={applying} onClick={apply}>Apply {pending} moves</button>}
-              <button type="button" className="btn ghost" disabled={applying || busy} onClick={() => setConfirmDiscard(true)}>Discard batch</button>
-              {hasFailed && <button type="button" className="btn" disabled={applying} onClick={onHome}>End session</button>}
-              {dryRun && <span className="hint">{DRY_RUN_NOTE}</span>}
-            </>
+          {applySteps.length > 0 && (
+            <ul className="applying" data-testid="applying" aria-live="polite">
+              {applySteps.map((s) => <li key={s.label}>{s.done ? `${s.label} ✓` : `${s.label}…`}</li>)}
+            </ul>
+          )}
+          {!readOnly && view && (
+            <div className="actions" data-testid="actions">
+              {view.status === 'applied' ? (
+                <>
+                  <button type="button" className="btn dark" disabled={busy} onClick={nextBatch}>Next batch</button>
+                  <button type="button" className="btn" disabled={busy} onClick={onHome}>End session</button>
+                </>
+              ) : view.status === 'discarded' ? (
+                <span className="hint">This batch was discarded.</span>
+              ) : view.status !== 'reviewing' ? (
+                view.status === 'applying' ? <span className="hint">Applying…</span> : null
+              ) : confirmDiscard ? (
+                <>
+                  <span className="hint">Discard this batch? Its proposed moves won't happen.</span>
+                  <button type="button" className="btn dark" disabled={busy} onClick={discard}>Yes, discard</button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => setConfirmDiscard(false)}>Keep it</button>
+                </>
+              ) : (
+                <>
+                  {hasFailed
+                    ? <button type="button" className="btn dark" disabled={applying} onClick={apply}>Retry failed</button>
+                    : <button type="button" className="btn dark" disabled={applying} onClick={apply}>Apply {pending} moves</button>}
+                  <button type="button" className="btn ghost" disabled={applying || busy} onClick={() => setConfirmDiscard(true)}>Discard batch</button>
+                  {hasFailed && <button type="button" className="btn" disabled={applying} onClick={onHome}>End session</button>}
+                  {dryRun && <span className="hint">{DRY_RUN_NOTE}</span>}
+                </>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </main>
   );
 }

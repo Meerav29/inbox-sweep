@@ -8,6 +8,7 @@ import { flyTo } from '../components/flyTo';
 import { LiveBoard } from '../components/LiveBoard';
 import { ProgressRing } from '../components/ProgressRing';
 import { QueueStrip } from '../components/QueueStrip';
+import { Sidekick } from '../components/Sidekick';
 import { Ticker } from '../components/Ticker';
 import { useBatch } from '../useBatch';
 
@@ -44,6 +45,7 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
   const [actionError, setActionError] = useState<string | undefined>();
   const [leaving, setLeaving] = useState(false);
   const [pending, setPending] = useState<Dest | null>(null);
+  const [tab, setTab] = useState<'feed' | 'sidekick'>('feed');
   const boardRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const handedOff = useRef(false);
@@ -157,7 +159,23 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
       </header>
       {shownError && <p className="err session-err" role="alert">{shownError}</p>}
       <div className="main">
-        {view && <Ticker view={view} />}
+        <div className="leftcol">
+          <div className="tabs" role="tablist" aria-label="Feed or Sidekick">
+            {(['feed', 'sidekick'] as const).map((t) => (
+              <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`}
+                className={`tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+                {t === 'feed' ? 'Feed' : 'Sidekick'}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" id="panel-feed" aria-labelledby="tab-feed" hidden={tab !== 'feed'}>
+            {view && <Ticker view={view} />}
+          </div>
+          {/* Stays mounted while hidden, so the conversation and a typed draft survive tab switches. */}
+          <div role="tabpanel" id="panel-sidekick" aria-labelledby="tab-sidekick" hidden={tab !== 'sidekick'}>
+            <Sidekick key={batchId} batchId={batchId} />
+          </div>
+        </div>
         <div className="stagewrap">
           <QueueStrip queue={view?.queue ?? []} onJump={jump} />
           <div className="stage">{stage}</div>

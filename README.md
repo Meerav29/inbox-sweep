@@ -48,6 +48,14 @@ The Home screen keeps a running count of what's been archived, filed and asked.
 
 ![The Home dashboard](docs/screenshots/dashboard.png)
 
+## Sidekick
+
+The Sidekick is a chat box for teaching inbox-sweep your own rules in plain English, like "all PSE&G notices should be archived". It sits in the left column next to the live feed on the session screen (the **Sidekick** tab), and beside the board while you review.
+
+It needs `ANTHROPIC_API_KEY` in your `.env` to turn your sentence into a rule. Without the key, the chat says so and everything else works as before. In fake mode, try "Archive everything from northwind.example.com".
+
+Rules only propose. Each rule shows a preview first (what it matches, and any emails held back as too important to move). When you press Apply, matching emails in the current batch become proposals on the board, and nothing leaves your inbox until you approve them there. Saved rules also apply to later batches, and you can delete them from the **Rules** list.
+
 ## Safe by design
 
 - It **never deletes** anything, and never marks anything as spam. The worst case is an archived email that's still in All Mail.

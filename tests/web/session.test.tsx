@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeES);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    const body = url === '/api/labels' ? ['Travel', 'finance'] : url === '/api/settings'
+    const body = url === '/api/labels' ? ['Travel', 'finance'] : url === '/api/rules' ? [] : url === '/api/settings'
       ? { ...DEFAULT_SETTINGS, folders: [{ name: 'Finance', enabled: true }, { name: 'Work', enabled: true }, { name: 'Old', enabled: false }] }
       : { ok: true };
     return new Response(JSON.stringify(body), { status: 200 });
@@ -145,4 +145,31 @@ test('reaching reviewing hands the batch to the board', async () => {
   FakeES.last!.emit({ type: 'status', status: 'reviewing' });
   expect(onReviewing).toHaveBeenCalledWith('b1');
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
+});
+
+test('the left column has Feed and Sidekick tabs, Feed first and showing the ticker', async () => {
+  mount();
+  FakeES.last!.emit({ type: 'snapshot', view: view() });
+  expect(screen.getByRole('tablist')).toBeTruthy();
+  const feed = screen.getByRole('tab', { name: 'Feed' });
+  const side = screen.getByRole('tab', { name: 'Sidekick' });
+  expect(feed.getAttribute('aria-selected')).toBe('true');
+  expect(side.getAttribute('aria-selected')).toBe('false');
+  expect(screen.getByRole('tabpanel', { name: 'Feed' }).hasAttribute('hidden')).toBe(false);
+  expect(screen.getByRole('list', { name: /feed|decisions/i, hidden: false })).toBeTruthy();
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
+});
+
+test('the Sidekick tab shows the chat and keeps a typed draft across tab switches', async () => {
+  mount();
+  FakeES.last!.emit({ type: 'snapshot', view: view() });
+  fireEvent.click(screen.getByRole('tab', { name: 'Sidekick' }));
+  expect(screen.getByRole('tab', { name: 'Sidekick' }).getAttribute('aria-selected')).toBe('true');
+  const box = screen.getByLabelText('Message to the sidekick') as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'all PSE&G notices' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Feed' }));
+  expect(screen.getByLabelText('Message to the sidekick').closest('[role=tabpanel]')!.hasAttribute('hidden')).toBe(true);
+  fireEvent.click(screen.getByRole('tab', { name: 'Sidekick' }));
+  expect((screen.getByLabelText('Message to the sidekick') as HTMLTextAreaElement).value).toBe('all PSE&G notices');
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/rules')).toBe(true));
 });
