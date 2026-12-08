@@ -10,6 +10,8 @@ import { ProgressRing } from '../components/ProgressRing';
 import { QueueStrip } from '../components/QueueStrip';
 import { RuleBar, RuleCard, RulesChip } from '../components/RuleBar';
 import { useRuleChat } from '../components/useRuleChat';
+import { SuggestionCard } from '../components/SuggestionCard';
+import { useSuggestion } from '../components/useSuggestion';
 import { useBatch } from '../useBatch';
 
 interface Props {
@@ -46,6 +48,7 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
   const [leaving, setLeaving] = useState(false);
   const [pending, setPending] = useState<Dest | null>(null);
   const chat = useRuleChat(batchId);
+  const suggestion = useSuggestion(batchId, chat);
   const boardRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const handedOff = useRef(false);
@@ -164,6 +167,7 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
           <QueueStrip queue={view?.queue ?? []} onJump={jump} />
           <div className="stage">{stage}</div>
           <RuleCard chat={chat} />
+          <SuggestionCard s={suggestion} />
           <LiveBoard ref={boardRef} decisions={decisions} pending={pending} dryRun={view?.dryRun ?? false} highlight={chat.matched} />
         </div>
       </div>

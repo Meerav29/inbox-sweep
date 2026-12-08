@@ -173,6 +173,8 @@ The bar at the bottom of the session and review screens turns a plain-English in
 
 **What a rule never changes.** Emails you already decided on, and emails that were applied, skipped or failed. Deleting a rule stops it applying from then on and does not undo decisions already made.
 
+**Suggested rules.** inbox-sweep reads your own past decisions in the local database. When a domain has three or more of your own choices to the same destination and your last five there all agree, a card appears above the board, after any typed-rule card: **Apply** saves it like any typed rule (still proposing only), **Not now** hides it for the current batch, and **Never suggest this** stops suggesting that domain and destination. Nothing leaves the machine for this, and nothing is applied without Apply.
+
 **Applying to the current batch** re-reads the answers Jev already gave, so it makes no new Jev calls. Rules saved on a finished batch only affect future batches. Rule-driven moves are recorded as Jev's, not yours.
 
 ## How the generative UI works

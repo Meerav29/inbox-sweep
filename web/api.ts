@@ -1,4 +1,4 @@
-import type { BatchView, Dest, NewRule, Rule, RuleSaveResult, Settings, SessionSummary, SetupStatus, SidekickPreview, Stats } from '../shared/types';
+import type { BatchView, Dest, NewRule, Rule, RuleSaveResult, Settings, SessionSummary, SetupStatus, SidekickPreview, Stats, Suggestion } from '../shared/types';
 
 /** A non-2xx answer: the server's `error` message, plus the HTTP status for callers that branch on it. */
 export class ApiError extends Error {
@@ -54,6 +54,9 @@ export const api = {
   discard: (id: string) => request<{ ok: true }>('POST', `${batch(id)}/discard`, {}),
   sidekick: (id: string, message: string) => request<SidekickPreview>('POST', `${batch(id)}/sidekick`, { message }),
   saveRules: (id: string, rules: NewRule[]) => request<RuleSaveResult>('POST', `${batch(id)}/rules`, { rules }),
+  suggestions: (batchId: string) => request<Suggestion[]>('GET', `${batch(batchId)}/suggestions`),
+  dismissSuggestion: (batchId: string, s: { domain: string; dest: Dest }, kind: 'never' | 'snooze') =>
+    request<{ ok: true }>('POST', '/api/suggestions/dismiss', { batchId, domain: s.domain, dest: s.dest, kind }),
   rules: () => request<Rule[]>('GET', '/api/rules'),
   deleteRule: (id: string) => request<{ ok: true }>('DELETE', `/api/rules/${encodeURIComponent(id)}`),
 };

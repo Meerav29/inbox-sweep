@@ -3,13 +3,14 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { streamSSE } from 'hono/streaming';
 import { BATCH_SIZES } from '../shared/types';
-import type { BatchStatus, BatchView, Dest, Folder, RuleSaveResult, SessionEvent, Settings, SidekickPreview, Thresholds } from '../shared/types';
+import type { BatchStatus, BatchView, Dest, Folder, RuleSaveResult, SessionEvent, Settings, SidekickPreview, Suggestion, Thresholds } from '../shared/types';
 import { validateNewRules } from '../shared/rules';
 import { isArchiveName, isSystemLabel } from '../shared/labels';
 import type { Repo } from './db/repo';
 import type { EventHub } from './events';
 import type { Runtime, Services } from './services';
 import { applyBatch } from './session/apply';
+import { destToAction, pickPatterns } from './policy/suggestions';
 
 export interface ApiDeps {
   repo: Repo;
@@ -428,6 +429,34 @@ export function apiRoutes(deps: ApiDeps): Hono {
     // Re-read: the status can have changed while the batch loaded.
     if (!rt || !OPEN.includes(known(id))) return c.json<RuleSaveResult>({ saved, moved: 0, batchOpen: false });
     return c.json<RuleSaveResult>({ saved, moved: rt.runner.applyRules(id), batchOpen: true });
+  }));
+
+  app.get('/api/batches/:id/suggestions', route(async (c) => {
+    const id = param(c, 'id');
+    const status = known(id);
+    const rt = services.runtime();
+    if (!rt || !OPEN.includes(status)) return c.json<Suggestion[]>([]);
+    await ensureLoaded(rt, id);
+    const targets = new Set((await ruleTargets()).map((n) => n.toLowerCase()));
+    const picks = pickPatterns(repo.ownerChoices(), repo.listRules(), repo.listDismissals(), id)
+      .filter((p) => !p.dest.startsWith('label:') || targets.has(p.dest.slice('label:'.length).toLowerCase()));
+    const out = picks.map((p): Suggestion => {
+      const label = p.dest.startsWith('label:') ? p.dest.slice('label:'.length) : p.dest;
+      const rule = { match: { domain: p.domain }, action: destToAction(p.dest),
+        source: `Learned from your past choices: ${p.count} emails from ${p.domain} to ${label}` };
+      return { ...p, rule, matches: rt.runner.previewRules(id, [rule]).matches.length };
+    });
+    return c.json<Suggestion[]>(out);
+  }));
+
+  app.post('/api/suggestions/dismiss', route(async (c) => {
+    const b = await jsonBody(c);
+    if (b.kind !== 'never' && b.kind !== 'snooze') throw bad('kind must be "never" or "snooze"');
+    if (typeof b.batchId !== 'string' || typeof b.domain !== 'string' || b.domain === '') throw bad('batchId and domain must be strings');
+    const dest = parseDest(b.dest);
+    known(b.batchId);
+    repo.addDismissal({ domain: b.domain.toLowerCase(), dest, kind: b.kind, batchId: b.batchId });
+    return c.json({ ok: true });
   }));
 
   app.get('/api/rules', route((c) => c.json(repo.listRules())));

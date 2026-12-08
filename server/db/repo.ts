@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_SETTINGS } from '../../shared/types';
-import type { BatchStatus, Decision, Email, JevAnswers, NewRule, QueueItem, Rule, SessionSummary, Settings, Stats } from '../../shared/types';
+import { domainOf } from '../policy/suggestions';
+import type { BatchStatus, Decision, Email, JevAnswers, NewRule, OwnerChoice, QueueItem, Rule, SessionSummary, Settings, Stats, SuggestionDismissal } from '../../shared/types';
 import type { CardText } from '../claude/cardText';
 
 export type StoredEmail = Omit<Email, 'body'>;
@@ -57,6 +58,8 @@ CREATE TABLE IF NOT EXISTS batch_candidates (
   PRIMARY KEY (batch_id, thread_id));
 CREATE TABLE IF NOT EXISTS rules (
   id TEXT PRIMARY KEY, created_at TEXT NOT NULL, source TEXT NOT NULL, match TEXT NOT NULL, action TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS suggestion_dismissals (
+  domain TEXT NOT NULL, dest TEXT NOT NULL, kind TEXT NOT NULL, batch_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 
 function rowToDecision(r: any): Decision {
@@ -102,6 +105,35 @@ export class Repo {
       for (const r of saved) ins.run(r.id, r.createdAt, r.source, JSON.stringify(r.match), JSON.stringify(r.action));
     })();
     return saved;
+  }
+
+  /** The owner's own applied choices, newest first: what the suggestions are learned from. */
+  ownerChoices(): OwnerChoice[] {
+    const rows = this.db.prepare(`SELECT e.from_address AS addr, d.dest AS dest
+      FROM decisions d
+      JOIN batches b ON b.id = d.batch_id
+      JOIN emails e ON e.batch_id = d.batch_id AND e.thread_id = d.thread_id
+      WHERE d.who = 'you' AND d.status = 'applied' AND b.status != 'discarded' AND b.dry_run = 0
+        AND COALESCE(d.note, '') != 'dry run'
+      ORDER BY b.created_at DESC, d.n DESC`).all() as { addr: string; dest: OwnerChoice['dest'] }[];
+    const out: OwnerChoice[] = [];
+    for (const r of rows) {
+      const domain = domainOf(r.addr);
+      if (domain !== undefined) out.push({ domain, dest: r.dest });
+    }
+    return out;
+  }
+
+  addDismissal(d: SuggestionDismissal): void {
+    this.db.prepare('INSERT INTO suggestion_dismissals (domain, dest, kind, batch_id, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(d.domain, d.dest, d.kind, d.batchId, new Date().toISOString());
+  }
+
+  /** Dismissals, oldest first. */
+  listDismissals(): SuggestionDismissal[] {
+    return (this.db.prepare('SELECT * FROM suggestion_dismissals ORDER BY created_at, rowid').all() as any[]).map((r) => ({
+      domain: r.domain, dest: r.dest, kind: r.kind, batchId: r.batch_id,
+    }));
   }
 
   deleteRule(id: string): boolean {
