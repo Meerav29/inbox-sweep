@@ -1,0 +1,58 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import type { Suggestion } from '../../shared/types';
+import type { RuleChat } from './useRuleChat';
+
+/**
+ * The one rule inbox-sweep suggests from the owner's own past choices.
+ * A failed or odd suggestions response means no suggestion, silently. A typed rule keeps the slot.
+ */
+export function useSuggestion(batchId: string, chat: RuleChat) {
+  const [list, setList] = useState<Suggestion[]>([]);
+  const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
+
+  const refetch = useCallback(async () => {
+    const mine = ++latest.current;
+    let next: Suggestion[] = [];
+    try {
+      const got = await api.suggestions(batchId);
+      if (Array.isArray(got)) next = got;
+    } catch { /* no suggestion */ }
+    if (mine === latest.current) setList(next);
+  }, [batchId]);
+
+  useEffect(() => {
+    setList([]);
+    void refetch();
+    return () => { latest.current++; };
+  }, [refetch]);
+
+  const first = list[0] ?? null;
+  const current = chat.pending || chat.reply ? null : first;
+
+  const run = async (act: (s: Suggestion) => Promise<void>) => {
+    if (!current || busy) return;
+    setBusy(true);
+    try {
+      await act(current);
+    } catch (e) {
+      chat.notify(e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.');
+    } finally {
+      await refetch();
+      setBusy(false);
+    }
+  };
+
+  const apply = () => run(async (s) => {
+    const r = await api.saveRules(batchId, [s.rule]);
+    await chat.reload();
+    chat.notify(r.batchOpen
+      ? `Saved. Moved ${r.moved} ${r.moved === 1 ? 'email' : 'emails'} to proposals.`
+      : 'Saved for future batches. This batch was left alone.');
+  });
+  const notNow = () => run((s) => api.dismissSuggestion(batchId, s, 'snooze').then(() => {}));
+  const never = () => run((s) => api.dismissSuggestion(batchId, s, 'never').then(() => {}));
+
+  return { current, busy, apply, notNow, never };
+}

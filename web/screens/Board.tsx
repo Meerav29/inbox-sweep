@@ -8,6 +8,8 @@ import { destLabel } from '../components/destLabel';
 import { StatusPill } from '../components/Pill';
 import { RuleBar, RuleCard, RulesChip } from '../components/RuleBar';
 import { useRuleChat } from '../components/useRuleChat';
+import { SuggestionCard } from '../components/SuggestionCard';
+import { useSuggestion } from '../components/useSuggestion';
 import { useBatch } from '../useBatch';
 import { NOTHING_LEFT, folderChoices } from './Session';
 
@@ -78,6 +80,7 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dragId = useRef<string | null>(null);
   const chat = useRuleChat(batchId);
+  const suggestion = useSuggestion(batchId, chat);
 
   useEffect(() => {
     setMoved(new Set());
@@ -283,6 +286,7 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
       <div>
         <div className="bcontent">
           {!readOnly && <RuleCard chat={chat} />}
+          {!readOnly && <SuggestionCard s={suggestion} />}
           {!readOnly && canMove && (
             selMovable ? (
               <div className="moveto" role="group" aria-label="Move to…">

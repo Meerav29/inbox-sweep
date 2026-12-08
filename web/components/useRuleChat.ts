@@ -55,6 +55,9 @@ export function useRuleChat(batchId: string) {
     }
   };
 
+  const reload = loadRules;
+  const notify = (message: string) => setReply(message);
+
   const cancel = () => { setPending(null); setReply(null); };
 
   const remove = async (rule: Rule) => {
@@ -69,7 +72,7 @@ export function useRuleChat(batchId: string) {
   /** Emails the pending rule would move, so the board can outline them. */
   const matched = useMemo(() => new Set((pending?.matches ?? []).map((m) => m.threadId)), [pending]);
 
-  return { text, setText, busy, reply, pending, rules, matched, send, apply, cancel, remove, dismiss: () => setReply(null) };
+  return { text, setText, busy, reply, pending, rules, matched, send, apply, cancel, remove, reload, notify, dismiss: () => setReply(null) };
 }
 
 export type RuleChat = ReturnType<typeof useRuleChat>;

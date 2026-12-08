@@ -59,6 +59,8 @@ Examples: "archive anything from news.example.com", "never archive mail from my 
 
 Rules only propose. Each rule shows a preview first (what it matches, and any emails held back as too important to move). When you press Apply rule, matching emails in the current batch become proposals on the board, and nothing leaves your inbox until you approve them there. Saved rules also apply to later batches, and you can delete them from the **Rules** chip in the header.
 
+**Suggested rules.** When you have filed three or more emails from the same sender domain to the same place yourself, and your last five choices there agree, a card offers to make it a rule. **Apply rule** saves it, **Not now** hides it for this batch, and **Never** stops suggesting it. Your history stays on this machine, and nothing is applied unless you press Apply rule.
+
 ## Safe by design
 
 - It **never deletes** anything, and never marks anything as spam. The worst case is an archived email that's still in All Mail.
