@@ -31,10 +31,18 @@ interface Props {
   /** A column to show before anything lands in it, so a chip has somewhere to fly to. */
   pending?: Dest | null;
   dryRun: boolean;
+  /** Emails a pending rule would move: outlined so the owner sees what it touches. */
+  highlight?: Set<string>;
+}
+
+/** Who put the email here, in a few words. */
+export function byline(d: Decision): string {
+  if (d.who === 'you') return 'You';
+  return d.status === 'proposed' ? 'Jev · proposed' : 'Jev';
 }
 
 /** Where the batch is heading so far. Nothing here has moved in Gmail. */
-export const LiveBoard = forwardRef<HTMLDivElement, Props>(function LiveBoard({ decisions, pending, dryRun }, ref) {
+export const LiveBoard = forwardRef<HTMLDivElement, Props>(function LiveBoard({ decisions, pending, dryRun, highlight }, ref) {
   const cols = boardColumns(decisions, pending ? [pending] : []);
   return (
     <section className="live" aria-label="This batch so far">
@@ -47,8 +55,9 @@ export const LiveBoard = forwardRef<HTMLDivElement, Props>(function LiveBoard({ 
           <div key={c.dest} className="col" data-testid="board-col" data-dest={c.dest} style={colVars(c.dest)}>
             <h4>{destLabel(c.dest)} <Bump value={c.items.length} tag="i" /></h4>
             {c.items.map((d) => (
-              <div key={d.threadId} className={`chip tin${d.important ? ' red' : d.who === 'you' ? ' you' : ''}`}>
+              <div key={d.threadId} className={`chip tin${d.important ? ' red' : d.who === 'you' ? ' you' : ''}${highlight?.has(d.threadId) ? ' hl' : ''}`}>
                 <b>{d.subject}</b>
+                <span className="by">{byline(d)}</span>
               </div>
             ))}
           </div>

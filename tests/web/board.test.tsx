@@ -36,7 +36,7 @@ beforeEach(() => {
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const o = overrides[`${method} ${url}`];
     if (o) return new Response(JSON.stringify(o[1]), { status: o[0] });
-    const body = url === '/api/labels' ? ['Travel', 'finance']
+    const body = url === '/api/labels' ? ['Travel', 'finance'] : url === '/api/rules' ? []
       : url === '/api/settings' ? { ...DEFAULT_SETTINGS, folders: [{ name: 'Work', enabled: true }] }
       : url === '/api/sessions' ? sessions
       : url === '/api/setup' ? setupOk
@@ -542,4 +542,15 @@ test('the add-column "+ Folder" picker does not list Archive', async () => {
   fireEvent.click(screen.getByRole('button', { name: '+ Folder' }));
   fireEvent.focus(screen.getByRole('combobox', { name: 'Other folder' }));
   await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).not.toContain('Archive'));
+});
+
+test('the board has the rule bar, but a read-only receipt does not', async () => {
+  mount();
+  FakeES.last!.emit({ type: 'snapshot', view: view() });
+  expect(screen.getByLabelText('Tell Jev how to sort')).toBeTruthy();
+  await settle();
+  cleanup();
+  mount({ readOnly: true });
+  FakeES.last!.emit({ type: 'snapshot', view: view({ status: 'applied' }) });
+  expect(screen.queryByLabelText('Tell Jev how to sort')).toBeNull();
 });

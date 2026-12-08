@@ -70,3 +70,13 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   dryRun: false,
 };
+
+// Sidekick rules: the owner's plain-English sort rules, stored as structured data.
+export type RuleAction = { kind: 'archive' } | { kind: 'keep' } | { kind: 'file'; folder: string } | { kind: 'never_archive' };
+export type RuleMatch = { domain?: string; sender?: string; subjectAny?: string[]; minAgeDays?: number };
+/** `source` is the owner's sentence the rule came from. */
+export type NewRule = { match: RuleMatch; action: RuleAction; source: string };
+export type Rule = NewRule & { id: string; createdAt: string };
+export type SidekickPreview = { reply: string; rules: NewRule[]; matches: { threadId: string; subject: string; to: Dest }[];
+  held: { threadId: string; subject: string; reason: string }[]; batchOpen: boolean };
+export type RuleSaveResult = { saved: Rule[]; moved: number; batchOpen: boolean };

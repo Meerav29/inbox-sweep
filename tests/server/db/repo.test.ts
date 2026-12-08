@@ -350,3 +350,41 @@ describe('Repo session split', () => {
     expect(repo.listSessions()[0].split).toEqual({ archived: 0, filed: 0, kept: 0, you: 0, important: 0 });
   });
 });
+
+describe('Repo rules', () => {
+  const archiveRule = { match: { sender: 'a@b.com' }, action: { kind: 'archive' as const }, source: 'archive a@b.com' };
+  const fileRule = { match: { domain: 'x.com', subjectAny: ['sale'], minAgeDays: 3 }, action: { kind: 'file' as const, folder: 'Deals' }, source: 'file sales' };
+
+  it('round-trips rules oldest first with ids', () => {
+    const repo = new Repo(':memory:');
+    const [a] = repo.addRules([archiveRule]);
+    const [b] = repo.addRules([fileRule]);
+    expect(a.id).not.toBe(b.id);
+    expect(Number.isNaN(Date.parse(a.createdAt))).toBe(false);
+    expect(repo.listRules()).toEqual([a, b]);
+    expect(repo.listRules()[1]).toMatchObject(fileRule);
+  });
+
+  it('deleteRule reports whether it removed one', () => {
+    const repo = new Repo(':memory:');
+    const [a] = repo.addRules([archiveRule]);
+    expect(repo.deleteRule(a.id)).toBe(true);
+    expect(repo.deleteRule(a.id)).toBe(false);
+    expect(repo.listRules()).toEqual([]);
+  });
+
+  it('keeps rules when the db file is reopened', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'inbox-sweep-repo-'));
+    const path = join(dir, 'rules.db');
+    try {
+      const r = new Repo(path);
+      const [a] = r.addRules([fileRule]);
+      r.close();
+      const again = new Repo(path);
+      expect(again.listRules()).toEqual([a]);
+      again.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

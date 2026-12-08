@@ -3,7 +3,8 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { streamSSE } from 'hono/streaming';
 import { BATCH_SIZES } from '../shared/types';
-import type { BatchStatus, BatchView, Dest, Folder, SessionEvent, Settings, Thresholds } from '../shared/types';
+import type { BatchStatus, BatchView, Dest, Folder, RuleSaveResult, SessionEvent, Settings, SidekickPreview, Thresholds } from '../shared/types';
+import { validateNewRules } from '../shared/rules';
 import { isArchiveName, isSystemLabel } from '../shared/labels';
 import type { Repo } from './db/repo';
 import type { EventHub } from './events';
@@ -386,6 +387,53 @@ export function apiRoutes(deps: ApiDeps): Hono {
     repo.setBatchStatus(id, 'discarded');
     for (const d of repo.loadBatch(id).decisions) if (d.status === 'proposed') repo.deleteDecision(id, d.threadId);
     rt?.runner.refresh(id);
+    return c.json({ ok: true });
+  }));
+
+  /** Where a rule may file mail: the enabled folders plus existing Gmail labels. A failed label lookup just leaves the folders. */
+  async function ruleTargets(): Promise<string[]> {
+    const names = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
+    const labels = await services.mail()?.listLabels().catch(() => [] as string[]) ?? [];
+    const seen = new Set<string>();
+    return [...names, ...labels].filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+  }
+
+  app.post('/api/batches/:id/sidekick', route(async (c) => {
+    const b = await jsonBody(c);
+    const id = param(c, 'id');
+    const status = known(id);
+    if (typeof b.message !== 'string' || b.message.trim() === '') throw bad('message must be a non-empty string');
+    if (b.message.length > 2000) throw bad('That message is too long. Keep it under 2000 characters.');
+    const parser = services.ruleParser();
+    if (!parser) throw new HttpError(503, 'Sorting rules need an Anthropic key');
+    const { reply, rules } = await parser.parse(b.message, await ruleTargets());
+    const batchOpen = OPEN.includes(status);
+    if (!batchOpen) return c.json<SidekickPreview>({ reply, rules, matches: [], held: [], batchOpen });
+    const rt = needRuntime();
+    await ensureLoaded(rt, id);
+    const { matches, held } = rt.runner.previewRules(id, rules);
+    return c.json<SidekickPreview>({ reply, rules, matches, held, batchOpen: OPEN.includes(repo.batchStatus(id)!) });
+  }));
+
+  app.post('/api/batches/:id/rules', route(async (c) => {
+    const b = await jsonBody(c);
+    const id = param(c, 'id');
+    known(id);
+    const { rules, problems } = validateNewRules(b.rules, await ruleTargets());
+    if (problems.length > 0 || rules.length === 0) throw bad(problems.join(' ') || 'rules must be a non-empty array');
+    const rt = services.runtime();
+    // Load the batch before saving, so a load failure persists nothing.
+    if (rt && OPEN.includes(known(id))) await ensureLoaded(rt, id);
+    const saved = repo.addRules(rules);
+    // Re-read: the status can have changed while the batch loaded.
+    if (!rt || !OPEN.includes(known(id))) return c.json<RuleSaveResult>({ saved, moved: 0, batchOpen: false });
+    return c.json<RuleSaveResult>({ saved, moved: rt.runner.applyRules(id), batchOpen: true });
+  }));
+
+  app.get('/api/rules', route((c) => c.json(repo.listRules())));
+
+  app.delete('/api/rules/:id', route((c) => {
+    if (!repo.deleteRule(param(c, 'id'))) throw new HttpError(404, 'unknown rule');
     return c.json({ ok: true });
   }));
 

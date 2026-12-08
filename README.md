@@ -48,6 +48,14 @@ The Home screen keeps a running count of what's been archived, filed and asked.
 
 ![The Home dashboard](docs/screenshots/dashboard.png)
 
+## Sorting rules
+
+A bar at the bottom of the session and review screens lets you teach inbox-sweep your own rules in plain English, like "all PSE&G notices should be archived". The batch board is also the live feed: each email shows who put it there, Jev or you.
+
+It needs `ANTHROPIC_API_KEY` in your `.env` to turn your sentence into a rule. Without the key, the bar says so and everything else works as before. In fake mode, try "Archive everything from northwind.example.com".
+
+Rules only propose. Each rule shows a preview first (what it matches, and any emails held back as too important to move). When you press Apply rule, matching emails in the current batch become proposals on the board, and nothing leaves your inbox until you approve them there. Saved rules also apply to later batches, and you can delete them from the **Rules** chip in the header.
+
 ## Safe by design
 
 - It **never deletes** anything, and never marks anything as spam. The worst case is an archived email that's still in All Mail.

@@ -7,7 +7,7 @@ import { FakeMail, loadFakeInbox } from '../../../server/mail/fake';
 import { FakeJev } from '../../../server/jev/client';
 import type { JevClient } from '../../../server/jev/client';
 import { FakeWriter } from '../../../server/claude/cardText';
-import type { BatchView, Email, Folder, JevAnswers, QueueItem, SessionEvent } from '../../../shared/types';
+import type { BatchView, Email, Folder, JevAnswers, NewRule, QueueItem, SessionEvent } from '../../../shared/types';
 
 const now = new Date('2026-10-31T12:00:00Z');
 const fixture = loadFakeInbox(JSON.parse(readFileSync('fixtures/fake-inbox.json', 'utf8')), now);
@@ -300,6 +300,13 @@ test('the pool never runs more than `concurrency` jev calls at once', async () =
   const id = await runner.start(sessionId); await settle();
   expect(max).toBe(2);
   expect(runner.view(id).read).toBe(N);
+});
+
+test("Jev's move never changes a decision the owner made", async () => {
+  const id = await runner.start(sessionId); await settle();
+  runner.move(id, 't20', 'keep');
+  runner.move(id, 't20', 'archive', { who: 'jev' });
+  expect(runner.view(id).decisions.find((d) => d.threadId === 't20')).toMatchObject({ dest: 'keep', who: 'you', status: 'proposed' });
 });
 
 test('move sets a board decision without touching gmail', async () => {
@@ -809,4 +816,87 @@ test('discarding while a fetch is in flight writes no email or decision for that
   expect(repo.loadBatch(id).emails).toEqual([]);
   expect(repo.loadBatch(id).decisions).toEqual([]);
   expect(jev.calls).toBe(0);
+});
+
+// ---- sidekick rules ----
+
+const senderRule = (sender: string, action: NewRule['action']): NewRule => ({ match: { sender }, action, source: `rule for ${sender}` });
+const decisionOf = (id: string, t: string) => runner.view(id).decisions.find((d) => d.threadId === t);
+const waitingIds = (id: string) => {
+  const v = runner.view(id);
+  return [...(v.current ? [v.current.threadId] : []), ...v.queue.map((q) => q.threadId)];
+};
+
+test('a saved rule makes a fresh batch propose its dest as Jev', async () => {
+  repo.addRules([senderRule('info@gadgetco.example.com', { kind: 'archive' })]); // t35: Jev would file it under Receipts
+  const id = await runner.start(sessionId); await settle();
+  expect(decisionOf(id, 't35')).toMatchObject({ dest: 'archive', who: 'jev', status: 'proposed' });
+  expect(mail.log).not.toContain('archive:t35');
+});
+
+test('previewRules lists matching waiting emails and writes nothing', async () => {
+  const id = await runner.start(sessionId); await settle();
+  const decisions = structuredClone(runner.view(id).decisions); const waiting = waitingIds(id);
+  const evs = events.length;
+  const p = runner.previewRules(id, [senderRule('club@coho.example.com', { kind: 'archive' })]);
+  expect(p).toEqual({ matches: [{ threadId: 't10', subject: byId.get('t10')!.subject, to: 'archive' }], held: [] });
+  expect(runner.view(id).decisions).toEqual(decisions);
+  expect(waitingIds(id)).toEqual(waiting);
+  expect(events.length).toBe(evs);
+  expect(repo.listRules()).toEqual([]);
+});
+
+test('applyRules turns a waiting card into a proposed decision', async () => {
+  const id = await runner.start(sessionId); await settle();
+  expect(waitingIds(id)).toContain('t10');
+  repo.addRules([senderRule('club@coho.example.com', { kind: 'file', folder: 'Wine' })]);
+  expect(runner.applyRules(id)).toBe(1);
+  expect(decisionOf(id, 't10')).toMatchObject({ dest: 'label:Wine', who: 'jev', status: 'proposed' });
+  expect(waitingIds(id)).not.toContain('t10');
+  expect(repo.decision(id, 't10')).toMatchObject({ dest: 'label:Wine', who: 'jev' });
+  expect(runner.applyRules(id)).toBe(0); // already there
+});
+
+test('rules leave the owner\'s own decisions alone', async () => {
+  const id = await runner.start(sessionId); await settle();
+  runner.resolve(id, 't10', 'keep');
+  const rule = senderRule('club@coho.example.com', { kind: 'archive' });
+  expect(runner.previewRules(id, [rule]).matches).toEqual([]);
+  repo.addRules([rule]);
+  expect(runner.applyRules(id)).toBe(0);
+  expect(decisionOf(id, 't10')).toMatchObject({ dest: 'keep', who: 'you' });
+});
+
+test('an archive rule skips an auto-archived email, never_archive moves it to keep', async () => {
+  const id = await runner.start(sessionId); await settle();
+  expect(decisionOf(id, 't1')).toMatchObject({ dest: 'archive', status: 'auto_applied' });
+  expect(runner.previewRules(id, [senderRule('deals@northwind.example.com', { kind: 'archive' })]).matches).toEqual([]);
+  repo.addRules([senderRule('deals@northwind.example.com', { kind: 'never_archive' })]);
+  expect(runner.applyRules(id)).toBe(2); // t1 and t47 share the sender
+  expect(decisionOf(id, 't1')).toMatchObject({ dest: 'keep', who: 'jev', status: 'auto_applied' });
+});
+
+test('a guard-tripped email is held, not changed', async () => {
+  const risky: JevClient = {
+    async ask(email, folders) {
+      const a = await jev.ask(email, folders);
+      return email.threadId === 't10' ? { ...a, nouls: { ...a.nouls, financial_exception: 0.9 } } : a;
+    },
+  };
+  runner = makeRunner(risky);
+  const id = await runner.start(sessionId); await settle();
+  const p = runner.previewRules(id, [senderRule('club@coho.example.com', { kind: 'archive' })]);
+  expect(p.matches).toEqual([]);
+  expect(p.held).toEqual([{ threadId: 't10', subject: byId.get('t10')!.subject, reason: expect.any(String) }]);
+  repo.addRules([senderRule('club@coho.example.com', { kind: 'archive' })]);
+  expect(runner.applyRules(id)).toBe(0);
+  expect(waitingIds(id)).toContain('t10');
+});
+
+test('applyRules does nothing once the batch is applied', async () => {
+  const id = await runner.start(sessionId); await settle();
+  repo.addRules([senderRule('club@coho.example.com', { kind: 'archive' })]);
+  repo.setBatchStatus(id, 'applied');
+  expect(runner.applyRules(id)).toBe(0);
+  expect(waitingIds(id)).toContain('t10');
 });

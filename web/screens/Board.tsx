@@ -3,9 +3,11 @@ import { folderDest } from '../../shared/labels';
 import type { BatchView, Decision, Dest } from '../../shared/types';
 import { ApiError, api } from '../api';
 import { FolderCombo } from '../cards/parts';
-import { boardColumns, colVars } from '../components/LiveBoard';
+import { boardColumns, byline, colVars } from '../components/LiveBoard';
 import { destLabel } from '../components/destLabel';
 import { StatusPill } from '../components/Pill';
+import { RuleBar, RuleCard, RulesChip } from '../components/RuleBar';
+import { useRuleChat } from '../components/useRuleChat';
 import { useBatch } from '../useBatch';
 import { NOTHING_LEFT, folderChoices } from './Session';
 
@@ -75,6 +77,7 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dragId = useRef<string | null>(null);
+  const chat = useRuleChat(batchId);
 
   useEffect(() => {
     setMoved(new Set());
@@ -219,13 +222,14 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
       isMoved ? 'moved' : '',
       movable ? 'grab' : '',
       selected === d.threadId ? 'sel' : '',
+      chat.matched.has(d.threadId) ? 'hl' : '',
       d.status === 'skipped' || d.status === 'failed' ? d.status : '',
     ].filter(Boolean).join(' ');
     const body = (
       <>
         {done && <i className="ck" aria-hidden="true">✓</i>}
         <b>{d.subject}</b>
-        <span>{d.fromName}{d.who === 'you' ? ' · you chose' : ''}{done ? <span className="sr-only"> · done</span> : null}</span>
+        <span>{d.fromName} · {byline(d)}{done ? <span className="sr-only"> · done</span> : null}</span>
         {dry && <StatusPill status="dry" />}
         {(d.status === 'skipped' || d.status === 'failed') && d.note && (
           <span className="note">{d.status === 'failed' ? 'Failed: ' : 'Skipped: '}{readableNote(d.note)}</span>
@@ -273,76 +277,83 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
           <span style={{ ['--c' as string]: 'var(--red)' }}>important</span>
           <span style={{ ['--c' as string]: 'var(--line)' }}>Jev decided</span>
         </div>
+        {!readOnly && <RulesChip chat={chat} />}
       </div>
       {shownError && <p className="err board-err" role="alert">{shownError}</p>}
-      {!readOnly && canMove && (
-        selMovable ? (
-          <div className="moveto" role="group" aria-label="Move to…">
-            <span className="mlbl">Move <b>{selMovable.subject}</b> to</span>
-            {columns.filter((c) => c.dest !== selMovable.dest).map((c) => (
-              <button key={c.dest} type="button" className="btn" onClick={() => move(selMovable.threadId, c.dest)}>{destLabel(c.dest)}</button>
+      <div>
+        <div className="bcontent">
+          {!readOnly && <RuleCard chat={chat} />}
+          {!readOnly && canMove && (
+            selMovable ? (
+              <div className="moveto" role="group" aria-label="Move to…">
+                <span className="mlbl">Move <b>{selMovable.subject}</b> to</span>
+                {columns.filter((c) => c.dest !== selMovable.dest).map((c) => (
+                  <button key={c.dest} type="button" className="btn" onClick={() => move(selMovable.threadId, c.dest)}>{destLabel(c.dest)}</button>
+                ))}
+                <FolderPicker folders={folders} onPick={(name) => move(selMovable.threadId, folderDest(name))} />
+                <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Cancel</button>
+              </div>
+            ) : (
+              <div className="moveto tools">
+                <span className="hint">Tap a card to move it, or drag it.</span>
+                <FolderPicker folders={folders} includeArchive={false} onPick={addColumn} />
+              </div>
+            )
+          )}
+          <div className="board review" aria-label="Where everything's going">
+            {columns.map((c) => (
+              <div key={c.dest} className={`col${over === c.dest ? ' over' : ''}`} data-testid="board-col" data-dest={c.dest} style={colVars(c.dest)}
+                onDragOver={canMove ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.dest) setOver(c.dest); } : undefined}
+                onDragLeave={canMove ? () => setOver((o) => (o === c.dest ? null : o)) : undefined}
+                onDrop={canMove ? (e) => {
+                  e.preventDefault();
+                  setOver(null);
+                  const id = e.dataTransfer.getData('text/plain') || dragId.current;
+                  dragId.current = null;
+                  if (id) void move(id, c.dest);
+                } : undefined}>
+                <h4>{destLabel(c.dest)} <i>{c.items.length}</i></h4>
+                {c.items.map(renderChip)}
+              </div>
             ))}
-            <FolderPicker folders={folders} onPick={(name) => move(selMovable.threadId, folderDest(name))} />
-            <button type="button" className="btn ghost" onClick={() => setSelected(null)}>Cancel</button>
           </div>
-        ) : (
-          <div className="moveto tools">
-            <span className="hint">Tap a card to move it, or drag it.</span>
-            <FolderPicker folders={folders} includeArchive={false} onPick={addColumn} />
-          </div>
-        )
-      )}
-      <div className="board review" aria-label="Where everything's going">
-        {columns.map((c) => (
-          <div key={c.dest} className={`col${over === c.dest ? ' over' : ''}`} data-testid="board-col" data-dest={c.dest} style={colVars(c.dest)}
-            onDragOver={canMove ? (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== c.dest) setOver(c.dest); } : undefined}
-            onDragLeave={canMove ? () => setOver((o) => (o === c.dest ? null : o)) : undefined}
-            onDrop={canMove ? (e) => {
-              e.preventDefault();
-              setOver(null);
-              const id = e.dataTransfer.getData('text/plain') || dragId.current;
-              dragId.current = null;
-              if (id) void move(id, c.dest);
-            } : undefined}>
-            <h4>{destLabel(c.dest)} <i>{c.items.length}</i></h4>
-            {c.items.map(renderChip)}
-          </div>
-        ))}
-      </div>
-      {applySteps.length > 0 && (
-        <ul className="applying" data-testid="applying" aria-live="polite">
-          {applySteps.map((s) => <li key={s.label}>{s.done ? `${s.label} ✓` : `${s.label}…`}</li>)}
-        </ul>
-      )}
-      {!readOnly && view && (
-        <div className="actions" data-testid="actions">
-          {view.status === 'applied' ? (
-            <>
-              <button type="button" className="btn dark" disabled={busy} onClick={nextBatch}>Next batch</button>
-              <button type="button" className="btn" disabled={busy} onClick={onHome}>End session</button>
-            </>
-          ) : view.status === 'discarded' ? (
-            <span className="hint">This batch was discarded.</span>
-          ) : view.status !== 'reviewing' ? (
-            view.status === 'applying' ? <span className="hint">Applying…</span> : null
-          ) : confirmDiscard ? (
-            <>
-              <span className="hint">Discard this batch? Its proposed moves won't happen.</span>
-              <button type="button" className="btn dark" disabled={busy} onClick={discard}>Yes, discard</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setConfirmDiscard(false)}>Keep it</button>
-            </>
-          ) : (
-            <>
-              {hasFailed
-                ? <button type="button" className="btn dark" disabled={applying} onClick={apply}>Retry failed</button>
-                : <button type="button" className="btn dark" disabled={applying} onClick={apply}>Apply {pending} moves</button>}
-              <button type="button" className="btn ghost" disabled={applying || busy} onClick={() => setConfirmDiscard(true)}>Discard batch</button>
-              {hasFailed && <button type="button" className="btn" disabled={applying} onClick={onHome}>End session</button>}
-              {dryRun && <span className="hint">{DRY_RUN_NOTE}</span>}
-            </>
+          {applySteps.length > 0 && (
+            <ul className="applying" data-testid="applying" aria-live="polite">
+              {applySteps.map((s) => <li key={s.label}>{s.done ? `${s.label} ✓` : `${s.label}…`}</li>)}
+            </ul>
+          )}
+          {!readOnly && view && (
+            <div className="actions" data-testid="actions">
+              {view.status === 'applied' ? (
+                <>
+                  <button type="button" className="btn dark" disabled={busy} onClick={nextBatch}>Next batch</button>
+                  <button type="button" className="btn" disabled={busy} onClick={onHome}>End session</button>
+                </>
+              ) : view.status === 'discarded' ? (
+                <span className="hint">This batch was discarded.</span>
+              ) : view.status !== 'reviewing' ? (
+                view.status === 'applying' ? <span className="hint">Applying…</span> : null
+              ) : confirmDiscard ? (
+                <>
+                  <span className="hint">Discard this batch? Its proposed moves won't happen.</span>
+                  <button type="button" className="btn dark" disabled={busy} onClick={discard}>Yes, discard</button>
+                  <button type="button" className="btn" disabled={busy} onClick={() => setConfirmDiscard(false)}>Keep it</button>
+                </>
+              ) : (
+                <>
+                  {hasFailed
+                    ? <button type="button" className="btn dark" disabled={applying} onClick={apply}>Retry failed</button>
+                    : <button type="button" className="btn dark" disabled={applying} onClick={apply}>Apply {pending} moves</button>}
+                  <button type="button" className="btn ghost" disabled={applying || busy} onClick={() => setConfirmDiscard(true)}>Discard batch</button>
+                  {hasFailed && <button type="button" className="btn" disabled={applying} onClick={onHome}>End session</button>}
+                  {dryRun && <span className="hint">{DRY_RUN_NOTE}</span>}
+                </>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
+      {!readOnly && <RuleBar chat={chat} />}
     </main>
   );
 }

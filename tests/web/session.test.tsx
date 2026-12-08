@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeES);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    const body = url === '/api/labels' ? ['Travel', 'finance'] : url === '/api/settings'
+    const body = url === '/api/labels' ? ['Travel', 'finance'] : url === '/api/rules' ? [] : url === '/api/settings'
       ? { ...DEFAULT_SETTINGS, folders: [{ name: 'Finance', enabled: true }, { name: 'Work', enabled: true }, { name: 'Old', enabled: false }] }
       : { ok: true };
     return new Response(JSON.stringify(body), { status: 200 });
@@ -74,16 +74,12 @@ test('while Gmail is still fetching, the header says how far it has got', async 
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
 });
 
-test('the ticker lists newest first, marks waiting rows, and shows your answers', async () => {
+test('the board is the feed: each email says who put it there, and there is no separate ticker', async () => {
   mount();
   FakeES.last!.emit({ type: 'snapshot', view: view() });
-  const rows = within(screen.getByRole('list', { name: "Jev's decisions" })).getAllByRole('listitem');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'Lease renewalWaiting for you', 'StatementWaiting for you', 'subject 3you → Inbox', 'subject 2Travel', 'subject 1Archived',
-  ]);
-  expect(rows[0].className).toContain('ask');
-  expect(rows[2].className).toContain('red');
-  expect(screen.getByRole('list', { name: "Jev's decisions" }).getAttribute('aria-live')).toBeNull();
+  expect(screen.queryByRole('list', { name: "Jev's decisions" })).toBeNull();
+  const chips = screen.getAllByTestId('board-col').flatMap((c) => [...c.querySelectorAll('.chip')]).map((c) => c.textContent);
+  expect(chips).toEqual(['subject 1Jev · proposed', 'subject 2Jev · proposed', 'subject 3You']);
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
 });
 
@@ -145,4 +141,16 @@ test('reaching reviewing hands the batch to the board', async () => {
   FakeES.last!.emit({ type: 'status', status: 'reviewing' });
   expect(onReviewing).toHaveBeenCalledWith('b1');
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
+});
+
+test('there are no tabs or side column: the rule bar is docked at the bottom', async () => {
+  mount();
+  FakeES.last!.emit({ type: 'snapshot', view: view() });
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByText('Sidekick')).toBeNull();
+  const box = screen.getByLabelText('Tell Jev how to sort') as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'all PSE&G notices' } });
+  expect(box.value).toBe('all PSE&G notices');
+  expect(screen.getByRole('button', { name: /^Rules \d+$/ })).toBeTruthy();
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/rules')).toBe(true));
 });

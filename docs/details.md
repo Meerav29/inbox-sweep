@@ -183,6 +183,8 @@ Sent to TypeSafe (Jev), for every email in a batch: sender name and address, sub
 
 Sent to Anthropic, only for emails that end up in the review queue (not the ones archived or proposed automatically): subject, sender name and address, the first 2,000 characters of the body, and Jev's top two destinations with the confidence. See [`server/claude/cardText.ts`](../server/claude/cardText.ts).
 
+Sent to Anthropic by the sorting-rules bar: the message you type and the names of your enabled folders and Gmail labels, so it can turn your words into a rule. It never sends email content.
+
 Sent to Google: the Gmail API calls needed to list, read and modify your threads.
 
 Check the data-handling terms of TypeSafe and Anthropic yourself before pointing this at a mailbox with sensitive mail. To remove everything inbox-sweep keeps, delete the `data/` folder and revoke the app at https://myaccount.google.com/permissions.

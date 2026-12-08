@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_SETTINGS } from '../../shared/types';
-import type { BatchStatus, Decision, Email, JevAnswers, QueueItem, SessionSummary, Settings, Stats } from '../../shared/types';
+import type { BatchStatus, Decision, Email, JevAnswers, NewRule, QueueItem, Rule, SessionSummary, Settings, Stats } from '../../shared/types';
 import type { CardText } from '../claude/cardText';
 
 export type StoredEmail = Omit<Email, 'body'>;
@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS batch_candidates (
   batch_id TEXT NOT NULL REFERENCES batches(id), n INTEGER NOT NULL, thread_id TEXT NOT NULL,
   latest_message_id TEXT NOT NULL,
   PRIMARY KEY (batch_id, thread_id));
+CREATE TABLE IF NOT EXISTS rules (
+  id TEXT PRIMARY KEY, created_at TEXT NOT NULL, source TEXT NOT NULL, match TEXT NOT NULL, action TEXT NOT NULL);
 `;
 
 function rowToDecision(r: any): Decision {
@@ -85,6 +87,26 @@ export class Repo {
   }
 
   close(): void { this.db.close(); }
+
+  /** Saved sidekick rules, oldest first. */
+  listRules(): Rule[] {
+    return (this.db.prepare('SELECT * FROM rules ORDER BY created_at, rowid').all() as any[]).map((r) => ({
+      id: r.id, createdAt: r.created_at, source: r.source, match: JSON.parse(r.match), action: JSON.parse(r.action),
+    }));
+  }
+
+  addRules(rules: NewRule[]): Rule[] {
+    const ins = this.db.prepare('INSERT INTO rules (id, created_at, source, match, action) VALUES (?, ?, ?, ?, ?)');
+    const saved = rules.map((r): Rule => ({ ...r, id: randomUUID(), createdAt: new Date().toISOString() }));
+    this.db.transaction(() => {
+      for (const r of saved) ins.run(r.id, r.createdAt, r.source, JSON.stringify(r.match), JSON.stringify(r.action));
+    })();
+    return saved;
+  }
+
+  deleteRule(id: string): boolean {
+    return this.db.prepare('DELETE FROM rules WHERE id = ?').run(id).changes > 0;
+  }
 
   createSession(): { id: string; startedAt: string } {
     const id = randomUUID();

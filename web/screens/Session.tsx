@@ -8,7 +8,8 @@ import { flyTo } from '../components/flyTo';
 import { LiveBoard } from '../components/LiveBoard';
 import { ProgressRing } from '../components/ProgressRing';
 import { QueueStrip } from '../components/QueueStrip';
-import { Ticker } from '../components/Ticker';
+import { RuleBar, RuleCard, RulesChip } from '../components/RuleBar';
+import { useRuleChat } from '../components/useRuleChat';
 import { useBatch } from '../useBatch';
 
 interface Props {
@@ -44,6 +45,7 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
   const [actionError, setActionError] = useState<string | undefined>();
   const [leaving, setLeaving] = useState(false);
   const [pending, setPending] = useState<Dest | null>(null);
+  const chat = useRuleChat(batchId);
   const boardRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const handedOff = useRef(false);
@@ -151,19 +153,21 @@ export function Session({ batchId, onBack, onReviewing }: Props) {
           <span>Kept <Bump value={kept} /></span>
           <span>Asked you <Bump value={askedYou} /></span>
         </div>
+        <RulesChip chat={chat} />
         <button type="button" className="btn" onClick={togglePause} disabled={!view || view.status !== 'running'}>
           {view?.paused ? 'Resume' : 'Pause'}
         </button>
       </header>
       {shownError && <p className="err session-err" role="alert">{shownError}</p>}
       <div className="main">
-        {view && <Ticker view={view} />}
         <div className="stagewrap">
           <QueueStrip queue={view?.queue ?? []} onJump={jump} />
           <div className="stage">{stage}</div>
-          <LiveBoard ref={boardRef} decisions={decisions} pending={pending} dryRun={view?.dryRun ?? false} />
+          <RuleCard chat={chat} />
+          <LiveBoard ref={boardRef} decisions={decisions} pending={pending} dryRun={view?.dryRun ?? false} highlight={chat.matched} />
         </div>
       </div>
+      <RuleBar chat={chat} />
     </div>
   );
 }

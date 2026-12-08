@@ -1,4 +1,4 @@
-import type { BatchView, Dest, Settings, SessionSummary, SetupStatus, Stats } from '../shared/types';
+import type { BatchView, Dest, NewRule, Rule, RuleSaveResult, Settings, SessionSummary, SetupStatus, SidekickPreview, Stats } from '../shared/types';
 
 /** A non-2xx answer: the server's `error` message, plus the HTTP status for callers that branch on it. */
 export class ApiError extends Error {
@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 /** Throws an ApiError carrying the server's `error` message on any non-2xx answer. */
-async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method };
   if (method !== 'GET') {
     init.headers = { 'Content-Type': 'application/json' };
@@ -52,4 +52,8 @@ export const api = {
   move: (id: string, threadId: string, dest: Dest) => request<{ ok: true }>('POST', `${batch(id)}/move`, { threadId, dest }),
   apply: (id: string) => request<unknown>('POST', `${batch(id)}/apply`, {}),
   discard: (id: string) => request<{ ok: true }>('POST', `${batch(id)}/discard`, {}),
+  sidekick: (id: string, message: string) => request<SidekickPreview>('POST', `${batch(id)}/sidekick`, { message }),
+  saveRules: (id: string, rules: NewRule[]) => request<RuleSaveResult>('POST', `${batch(id)}/rules`, { rules }),
+  rules: () => request<Rule[]>('GET', '/api/rules'),
+  deleteRule: (id: string) => request<{ ok: true }>('DELETE', `/api/rules/${encodeURIComponent(id)}`),
 };
