@@ -12,10 +12,12 @@ import { FakeMail, loadFakeInbox } from '../../server/mail/fake';
 import { FakeJev } from '../../server/jev/client';
 import type { JevClient } from '../../server/jev/client';
 import { FakeWriter } from '../../server/claude/cardText';
+import { FakeRuleParser } from '../../server/claude/ruleParser';
+import type { RuleParser } from '../../server/claude/ruleParser';
 import { loadConfig } from '../../server/config';
 import { parseDest } from '../../server/routes';
 import { oauthRoutes } from '../../server/mail/oauth';
-import type { BatchView, Email, JevAnswers, QueueItem, SessionEvent } from '../../shared/types';
+import type { BatchView, Email, JevAnswers, NewRule, QueueItem, Rule, RuleSaveResult, SessionEvent, SidekickPreview } from '../../shared/types';
 
 const PORT = 8787;
 const HOST = `localhost:${PORT}`;
@@ -857,5 +859,125 @@ describe('fix round 1', () => {
     const { sessionId } = await start();
     const listed = (await (await call('/api/sessions')).json()) as { id: string }[];
     expect(listed.map((s) => s.id)).toEqual([sessionId]);
+  });
+});
+
+// ---- sidekick rules ----
+
+describe('sidekick rules', () => {
+  const ALL: NewRule = { match: { minAgeDays: 0 }, action: { kind: 'archive' }, source: 'archive it all' };
+  const MSG = 'archive it all';
+  const withParser = (parser: RuleParser | null): void => {
+    const s = fakeServices({ repo, hub, fixture: raw, now, concurrency: 2 });
+    build({ ...s, ruleParser: () => parser });
+  };
+  const rulesOf = async () => (await (await call('/api/rules')).json()) as Rule[];
+  const del = (path: string) => call(path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
+  const proposed = (v: BatchView) => v.decisions.filter((d) => d.status === 'proposed').map((d) => d.threadId).sort();
+
+  test('sidekick returns the reply, the rules and what they would match', async () => {
+    withParser(new FakeRuleParser({ [MSG]: [ALL] }));
+    const { batchId } = await start();
+    await runner().idle(batchId);
+    const res = await post(`/api/batches/${batchId}/sidekick`, { message: MSG });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SidekickPreview;
+    expect(body.reply).toBe('Got it.');
+    expect(body.rules).toEqual([ALL]);
+    expect(body.batchOpen).toBe(true);
+    expect(body.matches.length).toBeGreaterThan(0);
+    expect(repo.listRules()).toEqual([]); // a preview saves nothing
+  });
+
+  test('sidekick rejects an empty or non-string message', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    expect((await post(`/api/batches/${batchId}/sidekick`, { message: '   ' })).status).toBe(400);
+    expect((await post(`/api/batches/${batchId}/sidekick`, { message: 7 })).status).toBe(400);
+    expect((await post(`/api/batches/${batchId}/sidekick`, {})).status).toBe(400);
+  });
+
+  test('sidekick without an Anthropic key is a 503', async () => {
+    withParser(null);
+    const { batchId } = await start();
+    const res = await post(`/api/batches/${batchId}/sidekick`, { message: MSG });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'The sidekick needs an Anthropic key' });
+  });
+
+  test('sidekick on an applied batch still understands the message but matches nothing', async () => {
+    withParser(new FakeRuleParser({ [MSG]: [ALL] }));
+    const { batchId } = await start();
+    await reviewAll(batchId);
+    expect((await post(`/api/batches/${batchId}/apply`)).status).toBe(200);
+    const body = (await (await post(`/api/batches/${batchId}/sidekick`, { message: MSG })).json()) as SidekickPreview;
+    expect(body).toEqual({ reply: 'Got it.', rules: [ALL], matches: [], held: [], batchOpen: false });
+  });
+
+  test('confirming saves the rule and moves exactly the previewed emails to proposed', async () => {
+    withParser(new FakeRuleParser({ [MSG]: [ALL] }));
+    const { batchId } = await start();
+    await runner().idle(batchId);
+    const preview = (await (await post(`/api/batches/${batchId}/sidekick`, { message: MSG })).json()) as SidekickPreview;
+    const res = await post(`/api/batches/${batchId}/rules`, { rules: preview.rules });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as RuleSaveResult;
+    expect(body.batchOpen).toBe(true);
+    expect(body.moved).toBe(preview.matches.length);
+    expect(body.saved).toHaveLength(1);
+    expect(body.saved[0]).toMatchObject({ match: ALL.match, action: ALL.action, source: 'archive it all' });
+    expect(typeof body.saved[0].id).toBe('string');
+    expect(proposed(await view(batchId))).toEqual(preview.matches.map((m) => m.threadId).sort());
+  });
+
+  test('confirming an invalid rule is a 400 and saves nothing', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    const bogus = [{ match: {}, action: { kind: 'archive' }, source: 'x' }, { match: { domain: 'a.com' }, action: { kind: 'file', folder: 'Nowhere' }, source: 'x' }];
+    expect((await post(`/api/batches/${batchId}/rules`, { rules: bogus })).status).toBe(400);
+    expect((await post(`/api/batches/${batchId}/rules`, { rules: 'nope' })).status).toBe(400);
+    expect((await post(`/api/batches/${batchId}/rules`, {})).status).toBe(400);
+    expect(repo.listRules()).toEqual([]);
+  });
+
+  test('confirming on an applied batch saves the rule but moves nothing', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    await reviewAll(batchId);
+    expect((await post(`/api/batches/${batchId}/apply`)).status).toBe(200);
+    const res = await post(`/api/batches/${batchId}/rules`, { rules: [ALL] });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as RuleSaveResult;
+    expect(body).toMatchObject({ moved: 0, batchOpen: false });
+    expect(body.saved).toHaveLength(1);
+    expect(repo.listRules()).toHaveLength(1);
+  });
+
+  test('a rule that files into an enabled folder is accepted, and a Gmail label counts too', async () => {
+    withParser(new FakeRuleParser());
+    repo.saveSettings({ folders: [{ name: 'Notices', enabled: true }, { name: 'Hidden', enabled: false }] });
+    const { batchId } = await start();
+    const folder = 'Notices';
+    const file = (name: string): NewRule => ({ match: { domain: 'a.com' }, action: { kind: 'file', folder: name }, source: 's' });
+    expect((await post(`/api/batches/${batchId}/rules`, { rules: [file(folder.toUpperCase())] })).status).toBe(200);
+    expect(repo.listRules()[0].action).toEqual({ kind: 'file', folder });
+    expect((await post(`/api/batches/${batchId}/rules`, { rules: [file('Hidden')] })).status).toBe(400); // disabled folder
+    const label = (await fakeMail.listLabels())[0];
+    expect(label).toBeTruthy();
+    expect((await post(`/api/batches/${batchId}/rules`, { rules: [file(label)] })).status).toBe(200);
+  });
+
+  test('GET /api/rules lists saved rules and DELETE removes one', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    const saved = (await (await post(`/api/batches/${batchId}/rules`, { rules: [ALL] })).json()) as RuleSaveResult;
+    const listed = await rulesOf();
+    expect(listed.map((r) => r.id)).toEqual([saved.saved[0].id]);
+    const id = listed[0].id;
+    const gone = await del(`/api/rules/${id}`);
+    expect(gone.status).toBe(200);
+    expect(await gone.json()).toEqual({ ok: true });
+    expect(await rulesOf()).toEqual([]);
+    expect((await del(`/api/rules/${id}`)).status).toBe(404);
   });
 });

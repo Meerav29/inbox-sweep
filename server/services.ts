@@ -5,6 +5,8 @@ import type { Repo } from './db/repo';
 import type { EventHub } from './events';
 import { ClaudeWriter, FakeWriter } from './claude/cardText';
 import type { CardText, CardTextWriter } from './claude/cardText';
+import { ClaudeRuleParser, FakeRuleParser } from './claude/ruleParser';
+import type { RuleParser } from './claude/ruleParser';
 import { FakeJev, TypeSafeJev } from './jev/client';
 import type { JevClient } from './jev/client';
 import { FakeMail, loadFakeInbox } from './mail/fake';
@@ -29,6 +31,8 @@ export interface Services {
   mail(): MailProvider | null;
   /** Null until mail, Jev and Claude are all configured. Built once, then kept (the runner holds batch state). */
   runtime(): Runtime | null;
+  /** Null without an Anthropic key: the sidekick can't read messages then. */
+  ruleParser(): RuleParser | null;
   /** Called after the OAuth callback stored a new token. */
   authChanged(): void;
 }
@@ -50,10 +54,10 @@ function makeRunner(o: RunnerOpts, mail: MailProvider, jev: JevClient, writer: C
 
 /** Fixed providers, always configured. Tests inject their own fakes through this. */
 export function staticServices(o: RunnerOpts & {
-  mail: MailProvider; jev: JevClient; writer: CardTextWriter; setup: () => SetupStatus;
+  mail: MailProvider; jev: JevClient; writer: CardTextWriter; setup: () => SetupStatus; parser?: RuleParser;
 }): Services {
   const runtime: Runtime = { mail: o.mail, runner: makeRunner(o, o.mail, o.jev, o.writer) };
-  return { setupStatus: o.setup, mail: () => o.mail, runtime: () => runtime, authChanged: () => {} };
+  return { setupStatus: o.setup, mail: () => o.mail, runtime: () => runtime, ruleParser: () => o.parser ?? null, authChanged: () => {} };
 }
 
 /** Delays each answer, so fake mode looks like a live batch instead of finishing before the page opens. */
@@ -80,7 +84,13 @@ export function fakeServices(o: Omit<RunnerOpts, 'now'> & {
   const jev = o.jevDelayMs ? new SlowJev(base, o.jevDelayMs) : base;
   const writer = new FakeWriter(Object.fromEntries(items.filter((f) => f.summary).map((f) => [f.threadId, f.summary!])));
   const now = o.now;
-  return { ...staticServices({ ...o, now: () => now, mail: fakeMail, jev, writer, setup: () => ({ ...ALL_SET }) }), fakeMail };
+  // One canned sentence, so the sidekick can be tried without a key; anything else gets "can't match on that yet".
+  const parser = new FakeRuleParser({
+    'Archive everything from northwind.example.com': [{
+      match: { domain: 'northwind.example.com' }, action: { kind: 'archive' }, source: 'Archive everything from northwind.example.com',
+    }],
+  });
+  return { ...staticServices({ ...o, now: () => now, mail: fakeMail, jev, writer, parser, setup: () => ({ ...ALL_SET }) }), fakeMail };
 }
 
 /** Forwards to the current Gmail provider, so a reconnect swaps it without rebuilding the runner. */
@@ -107,6 +117,7 @@ export function realServices(o: { repo: Repo; hub: EventHub; config: Config; tok
   const { keys } = config;
   let mail: SwitchMail | null = null;
   let runtime: Runtime | null = null;
+  let parser: RuleParser | null = null;
 
   const loadGmail = (): void => {
     const auth = loadAuth(config, tokenPath);
@@ -143,6 +154,11 @@ export function realServices(o: { repo: Repo; hub: EventHub; config: Config; tok
           m, jev, writer),
       };
       return runtime;
+    },
+    ruleParser: () => {
+      if (!keys.anthropic) return null;
+      parser ??= new ClaudeRuleParser(keys.anthropic, config.claudeModel);
+      return parser;
     },
     authChanged: loadGmail,
   };

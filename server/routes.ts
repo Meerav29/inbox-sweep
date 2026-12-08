@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { streamSSE } from 'hono/streaming';
-import type { BatchStatus, BatchView, Dest, Folder, SessionEvent, Settings, Thresholds } from '../shared/types';
+import type { BatchStatus, BatchView, Dest, Folder, RuleSaveResult, SessionEvent, Settings, SidekickPreview, Thresholds } from '../shared/types';
+import { validateNewRules } from '../shared/rules';
 import { isArchiveName, isSystemLabel } from '../shared/labels';
 import type { Repo } from './db/repo';
 import type { EventHub } from './events';
@@ -386,6 +387,48 @@ export function apiRoutes(deps: ApiDeps): Hono {
     repo.setBatchStatus(id, 'discarded');
     for (const d of repo.loadBatch(id).decisions) if (d.status === 'proposed') repo.deleteDecision(id, d.threadId);
     rt?.runner.refresh(id);
+    return c.json({ ok: true });
+  }));
+
+  app.post('/api/batches/:id/sidekick', route(async (c) => {
+    const b = await jsonBody(c);
+    const id = param(c, 'id');
+    const status = known(id);
+    if (typeof b.message !== 'string' || b.message.trim() === '') throw bad('message must be a non-empty string');
+    const parser = services.ruleParser();
+    if (!parser) throw new HttpError(503, 'The sidekick needs an Anthropic key');
+    const folders = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
+    const { reply, rules } = await parser.parse(b.message, folders);
+    const batchOpen = OPEN.includes(status);
+    if (!batchOpen) return c.json<SidekickPreview>({ reply, rules, matches: [], held: [], batchOpen });
+    const rt = needRuntime();
+    await ensureLoaded(rt, id);
+    const { matches, held } = rt.runner.previewRules(id, rules);
+    return c.json<SidekickPreview>({ reply, rules, matches, held, batchOpen: OPEN.includes(repo.batchStatus(id)!) });
+  }));
+
+  app.post('/api/batches/:id/rules', route(async (c) => {
+    const b = await jsonBody(c);
+    const id = param(c, 'id');
+    known(id);
+    const names = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
+    // Gmail labels are valid targets too; a failed lookup just leaves the enabled folders.
+    const labels = await services.mail()?.listLabels().catch(() => [] as string[]) ?? [];
+    const { rules, problems } = validateNewRules(b.rules, [...new Set([...names, ...labels])]);
+    if (rules.length === 0) throw bad(problems[0] ?? 'rules must be a non-empty array');
+    const saved = repo.addRules(rules);
+    const rt = services.runtime();
+    // Re-read: the status can have changed while the labels loaded.
+    const open = OPEN.includes(known(id)) && !!rt;
+    if (!open) return c.json<RuleSaveResult>({ saved, moved: 0, batchOpen: false });
+    await ensureLoaded(rt, id);
+    return c.json<RuleSaveResult>({ saved, moved: rt.runner.applyRules(id), batchOpen: true });
+  }));
+
+  app.get('/api/rules', route((c) => c.json(repo.listRules())));
+
+  app.delete('/api/rules/:id', route((c) => {
+    if (!repo.deleteRule(param(c, 'id'))) throw new HttpError(404, 'unknown rule');
     return c.json({ ok: true });
   }));
 
