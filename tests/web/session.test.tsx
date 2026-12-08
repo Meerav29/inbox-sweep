@@ -74,16 +74,12 @@ test('while Gmail is still fetching, the header says how far it has got', async 
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
 });
 
-test('the ticker lists newest first, marks waiting rows, and shows your answers', async () => {
+test('the board is the feed: each email says who put it there, and there is no separate ticker', async () => {
   mount();
   FakeES.last!.emit({ type: 'snapshot', view: view() });
-  const rows = within(screen.getByRole('list', { name: "Jev's decisions" })).getAllByRole('listitem');
-  expect(rows.map((r) => r.textContent)).toEqual([
-    'Lease renewalWaiting for you', 'StatementWaiting for you', 'subject 3you → Inbox', 'subject 2Travel', 'subject 1Archived',
-  ]);
-  expect(rows[0].className).toContain('ask');
-  expect(rows[2].className).toContain('red');
-  expect(screen.getByRole('list', { name: "Jev's decisions" }).getAttribute('aria-live')).toBeNull();
+  expect(screen.queryByRole('list', { name: "Jev's decisions" })).toBeNull();
+  const chips = screen.getAllByTestId('board-col').flatMap((c) => [...c.querySelectorAll('.chip')]).map((c) => c.textContent);
+  expect(chips).toEqual(['subject 1Jev · proposed', 'subject 2Jev · proposed', 'subject 3You']);
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
 });
 
@@ -147,29 +143,14 @@ test('reaching reviewing hands the batch to the board', async () => {
   await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
 });
 
-test('the left column has Feed and Sidekick tabs, Feed first and showing the ticker', async () => {
+test('there are no tabs or side column: the rule bar is docked at the bottom', async () => {
   mount();
   FakeES.last!.emit({ type: 'snapshot', view: view() });
-  expect(screen.getByRole('tablist')).toBeTruthy();
-  const feed = screen.getByRole('tab', { name: 'Feed' });
-  const side = screen.getByRole('tab', { name: 'Sidekick' });
-  expect(feed.getAttribute('aria-selected')).toBe('true');
-  expect(side.getAttribute('aria-selected')).toBe('false');
-  expect(screen.getByRole('tabpanel', { name: 'Feed' }).hasAttribute('hidden')).toBe(false);
-  expect(screen.getByRole('list', { name: /feed|decisions/i, hidden: false })).toBeTruthy();
-  await waitFor(() => expect(calls.some((c) => c.url === '/api/settings')).toBe(true));
-});
-
-test('the Sidekick tab shows the chat and keeps a typed draft across tab switches', async () => {
-  mount();
-  FakeES.last!.emit({ type: 'snapshot', view: view() });
-  fireEvent.click(screen.getByRole('tab', { name: 'Sidekick' }));
-  expect(screen.getByRole('tab', { name: 'Sidekick' }).getAttribute('aria-selected')).toBe('true');
-  const box = screen.getByLabelText('Message to the sidekick') as HTMLTextAreaElement;
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByText('Sidekick')).toBeNull();
+  const box = screen.getByLabelText('Tell Jev how to sort') as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: 'all PSE&G notices' } });
-  fireEvent.click(screen.getByRole('tab', { name: 'Feed' }));
-  expect(screen.getByLabelText('Message to the sidekick').closest('[role=tabpanel]')!.hasAttribute('hidden')).toBe(true);
-  fireEvent.click(screen.getByRole('tab', { name: 'Sidekick' }));
-  expect((screen.getByLabelText('Message to the sidekick') as HTMLTextAreaElement).value).toBe('all PSE&G notices');
+  expect(box.value).toBe('all PSE&G notices');
+  expect(screen.getByRole('button', { name: /^Rules \d+$/ })).toBeTruthy();
   await waitFor(() => expect(calls.some((c) => c.url === '/api/rules')).toBe(true));
 });

@@ -31,7 +31,7 @@ export interface Services {
   mail(): MailProvider | null;
   /** Null until mail, Jev and Claude are all configured. Built once, then kept (the runner holds batch state). */
   runtime(): Runtime | null;
-  /** Null without an Anthropic key: the sidekick can't read messages then. */
+  /** Null without an Anthropic key: the rule bar can't read messages then. */
   ruleParser(): RuleParser | null;
   /** Called after the OAuth callback stored a new token. */
   authChanged(): void;
@@ -84,7 +84,7 @@ export function fakeServices(o: Omit<RunnerOpts, 'now'> & {
   const jev = o.jevDelayMs ? new SlowJev(base, o.jevDelayMs) : base;
   const writer = new FakeWriter(Object.fromEntries(items.filter((f) => f.summary).map((f) => [f.threadId, f.summary!])));
   const now = o.now;
-  // One canned sentence, so the sidekick can be tried without a key; anything else gets "can't match on that yet".
+  // One canned sentence, so the rule bar can be tried without a key; anything else gets "can't match on that yet".
   const parser = new FakeRuleParser({
     'Archive everything from northwind.example.com': [{
       match: { domain: 'northwind.example.com' }, action: { kind: 'archive' }, source: 'Archive everything from northwind.example.com',

@@ -930,7 +930,7 @@ describe('sidekick rules', () => {
     const { batchId } = await start();
     const res = await post(`/api/batches/${batchId}/sidekick`, { message: MSG });
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'The sidekick needs an Anthropic key' });
+    expect(await res.json()).toEqual({ error: 'Sorting rules need an Anthropic key' });
   });
 
   test('sidekick on an applied batch still understands the message but matches nothing', async () => {

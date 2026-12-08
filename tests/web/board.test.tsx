@@ -544,13 +544,13 @@ test('the add-column "+ Folder" picker does not list Archive', async () => {
   await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).not.toContain('Archive'));
 });
 
-test('the board has a Sidekick column, but a read-only receipt does not', async () => {
+test('the board has the rule bar, but a read-only receipt does not', async () => {
   mount();
   FakeES.last!.emit({ type: 'snapshot', view: view() });
-  expect(screen.getByLabelText('Message to the sidekick')).toBeTruthy();
+  expect(screen.getByLabelText('Tell Jev how to sort')).toBeTruthy();
   await settle();
   cleanup();
   mount({ readOnly: true });
   FakeES.last!.emit({ type: 'snapshot', view: view({ status: 'applied' }) });
-  expect(screen.queryByLabelText('Message to the sidekick')).toBeNull();
+  expect(screen.queryByLabelText('Tell Jev how to sort')).toBeNull();
 });

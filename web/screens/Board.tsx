@@ -3,10 +3,11 @@ import { folderDest } from '../../shared/labels';
 import type { BatchView, Decision, Dest } from '../../shared/types';
 import { ApiError, api } from '../api';
 import { FolderCombo } from '../cards/parts';
-import { boardColumns, colVars } from '../components/LiveBoard';
+import { boardColumns, byline, colVars } from '../components/LiveBoard';
 import { destLabel } from '../components/destLabel';
 import { StatusPill } from '../components/Pill';
-import { Sidekick } from '../components/Sidekick';
+import { RuleBar, RuleCard, RulesChip } from '../components/RuleBar';
+import { useRuleChat } from '../components/useRuleChat';
 import { useBatch } from '../useBatch';
 import { NOTHING_LEFT, folderChoices } from './Session';
 
@@ -76,6 +77,7 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const dragId = useRef<string | null>(null);
+  const chat = useRuleChat(batchId);
 
   useEffect(() => {
     setMoved(new Set());
@@ -220,13 +222,14 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
       isMoved ? 'moved' : '',
       movable ? 'grab' : '',
       selected === d.threadId ? 'sel' : '',
+      chat.matched.has(d.threadId) ? 'hl' : '',
       d.status === 'skipped' || d.status === 'failed' ? d.status : '',
     ].filter(Boolean).join(' ');
     const body = (
       <>
         {done && <i className="ck" aria-hidden="true">✓</i>}
         <b>{d.subject}</b>
-        <span>{d.fromName}{d.who === 'you' ? ' · you chose' : ''}{done ? <span className="sr-only"> · done</span> : null}</span>
+        <span>{d.fromName} · {byline(d)}{done ? <span className="sr-only"> · done</span> : null}</span>
         {dry && <StatusPill status="dry" />}
         {(d.status === 'skipped' || d.status === 'failed') && d.note && (
           <span className="note">{d.status === 'failed' ? 'Failed: ' : 'Skipped: '}{readableNote(d.note)}</span>
@@ -274,11 +277,12 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
           <span style={{ ['--c' as string]: 'var(--red)' }}>important</span>
           <span style={{ ['--c' as string]: 'var(--line)' }}>Jev decided</span>
         </div>
+        {!readOnly && <RulesChip chat={chat} />}
       </div>
       {shownError && <p className="err board-err" role="alert">{shownError}</p>}
-      <div className={readOnly ? undefined : 'bmain'}>
-        {!readOnly && <aside className="leftcol" aria-label="Sidekick"><Sidekick key={batchId} batchId={batchId} /></aside>}
+      <div>
         <div className="bcontent">
+          {!readOnly && <RuleCard chat={chat} />}
           {!readOnly && canMove && (
             selMovable ? (
               <div className="moveto" role="group" aria-label="Move to…">
@@ -349,6 +353,7 @@ export function Board({ batchId, readOnly, onHome, onSession }: Props) {
           )}
         </div>
       </div>
+      {!readOnly && <RuleBar chat={chat} />}
     </main>
   );
 }

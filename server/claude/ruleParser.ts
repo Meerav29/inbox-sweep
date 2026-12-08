@@ -48,7 +48,7 @@ export class ClaudeRuleParser implements RuleParser {
       });
     } catch (e) {
       // The message only: never the key or the request body.
-      console.warn(`Sidekick: the Claude call failed: ${e instanceof Error ? e.message : 'unknown error'}`);
+      console.warn(`Rules: the Claude call failed: ${e instanceof Error ? e.message : 'unknown error'}`);
       return { reply: UNREACHABLE, rules: [] };
     }
     const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

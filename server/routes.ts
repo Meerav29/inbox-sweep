@@ -405,7 +405,7 @@ export function apiRoutes(deps: ApiDeps): Hono {
     if (typeof b.message !== 'string' || b.message.trim() === '') throw bad('message must be a non-empty string');
     if (b.message.length > 2000) throw bad('That message is too long. Keep it under 2000 characters.');
     const parser = services.ruleParser();
-    if (!parser) throw new HttpError(503, 'The sidekick needs an Anthropic key');
+    if (!parser) throw new HttpError(503, 'Sorting rules need an Anthropic key');
     const { reply, rules } = await parser.parse(b.message, await ruleTargets());
     const batchOpen = OPEN.includes(status);
     if (!batchOpen) return c.json<SidekickPreview>({ reply, rules, matches: [], held: [], batchOpen });

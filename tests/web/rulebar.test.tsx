@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Sidekick } from '../../web/components/Sidekick';
+import { RuleBar, RuleCard, RulesChip } from '../../web/components/RuleBar';
+import { useRuleChat } from '../../web/components/useRuleChat';
 import type { NewRule, Rule, RuleSaveResult, SidekickPreview } from '../../shared/types';
+
+function Harness({ batchId }: { batchId: string }) {
+  const chat = useRuleChat(batchId);
+  return <><RulesChip chat={chat} /><RuleCard chat={chat} /><RuleBar chat={chat} /></>;
+}
 
 const rule: NewRule = { match: { domain: 'news.com' }, action: { kind: 'archive' }, source: 'archive news.com' };
 const stored: Rule = { ...rule, id: 'r1', createdAt: '2026-12-07T00:00:00Z' };
@@ -38,17 +44,16 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const box = () => screen.getByLabelText('Message to the sidekick') as HTMLTextAreaElement;
+const box = () => screen.getByLabelText('Tell Jev how to sort') as HTMLTextAreaElement;
 async function send(text = 'archive news.com') {
   fireEvent.change(box(), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 }
-const thread = () => screen.getByRole('log', { name: 'Sidekick conversation' });
+const thread = () => screen.getByRole('region', { name: 'Rule' });
 
 test('a sent message shows the reply, rule, match count and held reasons', async () => {
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
-  expect(within(thread()).getByText('archive news.com')).toBeTruthy();
   expect(await screen.findByText('Got it, one rule.')).toBeTruthy();
   expect(screen.getByText('from news.com → archive')).toBeTruthy();
   expect(screen.getByText(/2 emails in this batch would be proposed/)).toBeTruthy();
@@ -58,7 +63,7 @@ test('a sent message shows the reply, rule, match count and held reasons', async
 });
 
 test('Enter sends, Shift+Enter does not', async () => {
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   fireEvent.change(box(), { target: { value: 'hello' } });
   fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true });
   expect(calls.some((c) => c.url.endsWith('/sidekick'))).toBe(false);
@@ -68,7 +73,7 @@ test('Enter sends, Shift+Enter does not', async () => {
 });
 
 test('Enter during IME composition does not send, and the box is capped at 2000 characters', async () => {
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   fireEvent.change(box(), { target: { value: 'konnichiwa' } });
   fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
   expect(calls.some((c) => c.url.endsWith('/sidekick'))).toBe(false);
@@ -76,75 +81,75 @@ test('Enter during IME composition does not send, and the box is capped at 2000 
 });
 
 test('Apply saves the previewed rules and says what moved, then refreshes the rules', async () => {
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
-  fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply rule' }));
   expect(await screen.findByText('Saved. Moved 2 emails to proposals.')).toBeTruthy();
   const save = calls.find((c) => c.url === '/api/batches/b1/rules' && c.method === 'POST');
   expect(save?.body).toEqual({ rules: [rule] });
-  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Apply rule' })).toBeNull();
   expect(calls.filter((c) => c.url === '/api/rules' && c.method === 'GET').length).toBe(2);
 });
 
 test('Cancel clears the pending card without saving', async () => {
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Apply rule' })).toBeNull();
   expect(calls.some((c) => c.url.endsWith('/rules') && c.method === 'POST')).toBe(false);
 });
 
 test('a closed batch says it was left alone', async () => {
   saveReply = { status: 200, body: { saved: [stored], moved: 0, batchOpen: false } };
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
-  fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply rule' }));
   expect(await screen.findByText('Saved for future batches. This batch was left alone.')).toBeTruthy();
 });
 
 test('a preview with no rules shows only the reply', async () => {
   sidekickReply = async () => ({ status: 200, body: preview({ reply: 'I could not turn that into a rule.', rules: [], matches: [], held: [] }) });
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send('what is the weather');
   expect(await screen.findByText('I could not turn that into a rule.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Apply rule' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
 });
 
 test('Delete removes a rule from the list', async () => {
-  render(<Sidekick batchId="b1" />);
-  const toggle = await screen.findByRole('button', { name: /Rules \(1\)/ });
+  render(<Harness batchId="b1" />);
+  const toggle = await screen.findByRole('button', { name: /Rules 1/ });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(toggle);
   expect(screen.getByText('from news.com → archive')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Delete rule: from news.com → archive' }));
   await waitFor(() => expect(screen.queryByText('from news.com → archive')).toBeNull());
   expect(calls.some((c) => c.url === '/api/rules/r1' && c.method === 'DELETE')).toBe(true);
-  expect(screen.getByRole('button', { name: /Rules \(0\)/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Rules 0/ })).toBeTruthy();
 });
 
 test('a 503 shows the server message in the thread', async () => {
-  sidekickReply = async () => ({ status: 503, body: { error: 'The sidekick needs an Anthropic key in .env.' } });
-  render(<Sidekick batchId="b1" />);
+  sidekickReply = async () => ({ status: 503, body: { error: 'Sorting rules need an Anthropic key in .env.' } });
+  render(<Harness batchId="b1" />);
   await send();
-  expect(await within(thread()).findByText('The sidekick needs an Anthropic key in .env.')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+  expect(await screen.findByText('Sorting rules need an Anthropic key in .env.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Apply rule' })).toBeNull();
 });
 
 test('a failed Apply shows the message and keeps the pending card', async () => {
   saveReply = { status: 400, body: { error: 'Rules were invalid.' } };
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
-  fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
-  expect(await within(thread()).findByText('Rules were invalid.')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Apply' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply rule' }));
+  expect(await screen.findByText('Rules were invalid.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Apply rule' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
 });
 
 test('Send is disabled while a request is pending', async () => {
   let release!: (r: Reply) => void;
   sidekickReply = () => new Promise<Reply>((res) => { release = res; });
-  render(<Sidekick batchId="b1" />);
+  render(<Harness batchId="b1" />);
   await send();
   const btn = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
   expect(btn.disabled).toBe(true);
@@ -156,7 +161,7 @@ test('Send is disabled while a request is pending', async () => {
 
 test('a failing rules load does not break the panel', async () => {
   rulesStatus = 500;
-  render(<Sidekick batchId="b1" />);
-  expect(await screen.findByRole('button', { name: /Rules \(0\)/ })).toBeTruthy();
+  render(<Harness batchId="b1" />);
+  expect(await screen.findByRole('button', { name: /Rules 0/ })).toBeTruthy();
   expect(box()).toBeTruthy();
 });
