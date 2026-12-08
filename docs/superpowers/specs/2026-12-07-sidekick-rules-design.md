@@ -1,6 +1,6 @@
-# Sidekick: chat that teaches the sorter
+# Sorting rules: a bar that teaches the sorter
 
-Date: 2026-12-07. Status: draft, awaiting owner approval.
+Date: 2026-12-07. Status: shipped in PR #19. The UI changed after this design was approved: the left-column `Feed | Sidekick` tabs described below were replaced by a bar docked at the bottom of the screen, a proposal card above the board, a **Rules** chip in the header, and a board that doubles as the feed. The product name "Sidekick" was dropped. The rule model, precedence and safety rules below are as built. The shipped UI is described in the README.
 
 ## Intent and why
 
@@ -12,7 +12,7 @@ This supersedes the original "no chat UI" decision (2026-10-31): the owner chose
 
 ## Goals
 
-- A chat panel in the left sidebar of the session screen (a tab next to the existing live Feed) and a chat-only left column on the review board screen.
+- (As designed; shipped differently, see Status.) A chat panel in the left sidebar of the session screen and the review board.
 - Claude parses one instruction into one or more structured rules, replies with a plain summary and a match count for the current batch, and waits for Apply/Cancel.
 - Rules persist in SQLite and apply to all later batches.
 - A collapsible rules list in the panel: see, edit (via chat or inline), delete.
@@ -58,7 +58,7 @@ Dry-run batches behave as today (decisions recorded, Gmail untouched).
 **Persistence.** New `rules` table. Rules apply to every later batch; each batch's evaluation reads the current rule set. Deleting a rule stops it applying to future decisions and does not retroactively change decisions already made.
 
 **UI.**
-- Session screen: left column gets tabs `Feed | Sidekick`. Feed is today's Ticker, unchanged. Sidekick shows the conversation, a pending-rule card with Apply/Cancel, a collapsible "Rules (n)" list with delete, and a message box.
+- (As designed; superseded, see Status.) Session screen: left column gets tabs `Feed | Sidekick`. Feed is today's Ticker, unchanged. Sidekick shows the conversation, a pending-rule card with Apply/Cancel, a collapsible "Rules (n)" list with delete, and a message box.
 - Board screen: a left column with the sidekick only (no Feed).
 - Mobile: follows the existing single-column breakpoint; sidekick opens as a tab/section.
 - Conversation history lives in the browser for the session; only confirmed rules are stored server-side.
@@ -86,7 +86,7 @@ Owner picked A.
 - Rules are structured (option A).
 - Guards win over archive/file rules.
 - Actions: archive, keep, file into a folder, and `never_archive`.
-- Sidebar is on the **left**, as tabs `Feed | Sidekick` on the session screen; chat-only column on the board screen.
+- Sidebar on the **left**, as tabs (superseded after review by a bottom bar; see Status).
 
 ## Left to the builder
 

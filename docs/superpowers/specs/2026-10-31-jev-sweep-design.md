@@ -169,7 +169,7 @@ SQLite file in the project folder (git-ignored). Tables for sessions, batches, e
 
 Follow `docs/prototype/session-flow.html` for layout and behavior:
 - **Home:** title, start button, batch size picker, past sessions list with split bars.
-- **Session:** header (back, progress ring, "X of N sorted · Jev has read Y", counts, Pause); left column of Jev's decisions as they happen; a "Waiting for you" strip of queued emails above the card area; the card area in the middle; the live board at the bottom.
+- **Session:** header (back, progress ring, "X of N sorted · Jev has read Y", counts, Pause); left column of Jev's decisions as they happen (later merged into the live board, with a rule bar docked at the bottom: see `2026-12-07-sidekick-rules-design.md`); a "Waiting for you" strip of queued emails above the card area; the card area in the middle; the live board at the bottom.
 - **Board:** full screen, columns per destination (Archived first, Inbox last), legend (you decided / important / Jev decided), drag to move, Apply, then show progress for each Gmail step.
 - **Design tokens:** SF Pro, sizes 12/13/14/15/24, colors `#7F7F7F #5D5D5D #292929 #F5F5F5 #F2F2F2 #E6E6E6`, red `#C2362B` only for important.
 
