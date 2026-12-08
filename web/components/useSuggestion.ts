@@ -30,6 +30,14 @@ export function useSuggestion(batchId: string, chat: RuleChat) {
     return () => { latest.current++; };
   }, [refetch]);
 
+  // A typed rule saved (or any rule deleted) may change what is already covered, so look again.
+  const editsSeen = useRef(chat.ruleEdits);
+  useEffect(() => {
+    if (editsSeen.current === chat.ruleEdits) return;
+    editsSeen.current = chat.ruleEdits;
+    void refetch();
+  }, [chat.ruleEdits, refetch]);
+
   const first = list[0] ?? null;
   const current = chat.pending || chat.reply ? null : first;
 

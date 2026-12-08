@@ -14,6 +14,8 @@ export function useRuleChat(batchId: string) {
   const [reply, setReply] = useState<string | null>(null);
   const [pending, setPending] = useState<SidekickPreview | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
+  /** Bumps when a typed rule is saved or a rule deleted, so the suggestion can look again. */
+  const [ruleEdits, setRuleEdits] = useState(0);
 
   const loadRules = useCallback(() => api.rules().then(setRules).catch(() => {}), []);
   useEffect(() => { void loadRules(); }, [loadRules]);
@@ -48,6 +50,7 @@ export function useRuleChat(batchId: string) {
         : 'Saved for future batches. This batch was left alone.');
       setPending(null);
       void loadRules();
+      setRuleEdits((n) => n + 1);
     } catch (e) {
       setReply(errText(e));
     } finally {
@@ -64,6 +67,7 @@ export function useRuleChat(batchId: string) {
     try {
       await api.deleteRule(rule.id);
       setRules((rs) => rs.filter((r) => r.id !== rule.id));
+      setRuleEdits((n) => n + 1);
     } catch (e) {
       setReply(errText(e));
     }
@@ -72,7 +76,7 @@ export function useRuleChat(batchId: string) {
   /** Emails the pending rule would move, so the board can outline them. */
   const matched = useMemo(() => new Set((pending?.matches ?? []).map((m) => m.threadId)), [pending]);
 
-  return { text, setText, busy, reply, pending, rules, matched, send, apply, cancel, remove, reload, notify, dismiss: () => setReply(null) };
+  return { text, setText, busy, reply, pending, rules, ruleEdits, matched, send, apply, cancel, remove, reload, notify, dismiss: () => setReply(null) };
 }
 
 export type RuleChat = ReturnType<typeof useRuleChat>;

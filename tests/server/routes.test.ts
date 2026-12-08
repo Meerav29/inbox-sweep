@@ -1113,6 +1113,9 @@ describe('suggestions', () => {
     pastChoices(3);
     repo.saveSettings({ folders: [{ name: 'Travel', enabled: false }] });
     const { batchId } = await start();
+    // The fixture has a Travel label; take Gmail labels out so only the disabled folder could supply the name.
+    const base = services;
+    build({ ...base, mail: () => { const m = base.mail(); return m && Object.assign(Object.create(m), { listLabels: async () => [] as string[] }); } });
     expect(await suggest(batchId)).toEqual([]);
   });
 
