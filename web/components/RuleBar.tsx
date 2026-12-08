@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { describeRule } from '../../shared/rules';
 import type { RuleChat } from './useRuleChat';
 
+/** What the rule would do to this batch, in plain words. */
+export function matchLine(n: number): string {
+  if (n === 0) return 'No emails in this batch match, but it will apply to future batches.';
+  return `${n} ${n === 1 ? 'email' : 'emails'} in this batch would be proposed. It will apply to future batches too.`;
+}
+
 /** The proposal (or a one-line reply) from the bar, shown in the page where the owner is already looking. */
 export function RuleCard({ chat }: { chat: RuleChat }) {
   const { pending, reply, busy } = chat;
@@ -12,9 +18,7 @@ export function RuleCard({ chat }: { chat: RuleChat }) {
         <>
           {reply && <p>{reply}</p>}
           <ul className="rc-rules">{pending.rules.map((r, i) => <li key={i}>{describeRule(r)}</li>)}</ul>
-          <p className="rc-sub">
-            {pending.matches.length} {pending.matches.length === 1 ? 'email' : 'emails'} in this batch would be proposed. Applies to future batches too.
-          </p>
+          <p className="rc-sub">{matchLine(pending.matches.length)}</p>
           {pending.held.length > 0 && (
             <ul className="rc-held" aria-label="Held back">
               {pending.held.map((h) => <li key={h.threadId}><span className="w">{h.subject}</span> <span>held back: {h.reason}</span></li>)}

@@ -56,10 +56,17 @@ test('a sent message shows the reply, rule, match count and held reasons', async
   await send();
   expect(await screen.findByText('Got it, one rule.')).toBeTruthy();
   expect(screen.getByText('from news.com → archive')).toBeTruthy();
-  expect(screen.getByText(/2 emails in this batch would be proposed/)).toBeTruthy();
+  expect(screen.getByText(/2 emails in this batch would be proposed. It will apply to future batches too./)).toBeTruthy();
   expect(screen.getByText('Bill overdue')).toBeTruthy();
   expect(screen.getByText(/looks like a payment problem/)).toBeTruthy();
   expect(calls.find((c) => c.url.endsWith('/sidekick'))?.body).toEqual({ message: 'archive news.com' });
+});
+
+test('a rule that matches nothing says so and still promises future batches', async () => {
+  sidekickReply = async () => ({ status: 200, body: preview({ matches: [], held: [] }) });
+  render(<Harness batchId="b1" />);
+  await send();
+  expect(await screen.findByText('No emails in this batch match, but it will apply to future batches.')).toBeTruthy();
 });
 
 test('Enter sends, Shift+Enter does not', async () => {
