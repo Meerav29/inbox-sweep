@@ -11,8 +11,9 @@ const PUBLIC_DOMAINS = new Set([
 export function domainOf(fromAddress: string): string | undefined {
   const at = fromAddress.lastIndexOf('@');
   if (at < 0) return undefined;
-  const host = fromAddress.slice(at + 1).trim().toLowerCase();
-  return host === '' ? undefined : host;
+  // Same rule as cleanDomain in shared/rules.ts, so a suggested rule is never one that saving rejects.
+  const host = fromAddress.slice(at + 1).trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  return host !== '' && !/\s/.test(host) && host.includes('.') ? host : undefined;
 }
 
 export function destToAction(dest: Dest): RuleAction {

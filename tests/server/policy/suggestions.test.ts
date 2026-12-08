@@ -61,6 +61,12 @@ describe('domainOf', () => {
     expect(domainOf('nobody')).toBeUndefined();
     expect(domainOf('x@')).toBeUndefined();
   });
+  test('undefined for a host cleanDomain would reject (no dot, or only dots after trimming)', () => {
+    expect(domainOf('x@localhost')).toBeUndefined();
+    expect(domainOf('x@.')).toBeUndefined();
+    expect(domainOf('x@a b.com')).toBeUndefined();
+    expect(domainOf('x@news.com.')).toBe('news.com');
+  });
 });
 
 describe('destToAction', () => {

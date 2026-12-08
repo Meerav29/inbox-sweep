@@ -1109,6 +1109,22 @@ describe('suggestions', () => {
     expect(await suggest(batchId)).toHaveLength(1); // folder names match case-insensitively
   });
 
+  test('a disabled folder is not a target even when its name matches the pattern', async () => {
+    pastChoices(3);
+    repo.saveSettings({ folders: [{ name: 'Travel', enabled: false }] });
+    const { batchId } = await start();
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('deleting the rule for the domain brings the suggestion back', async () => {
+    pastChoices(3);
+    const [saved] = repo.addRules([{ match: { domain: DOMAIN }, action: { kind: 'archive' }, source: 'mine' }]);
+    const { batchId } = await start();
+    expect(await suggest(batchId)).toEqual([]);
+    repo.deleteRule(saved.id);
+    expect(await suggest(batchId)).toHaveLength(1);
+  });
+
   test('an existing rule for the domain suppresses it', async () => {
     pastChoices(3);
     repo.addRules([{ match: { domain: DOMAIN }, action: { kind: 'archive' }, source: 'mine' }]);

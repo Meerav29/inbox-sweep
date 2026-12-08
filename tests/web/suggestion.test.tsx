@@ -114,6 +114,21 @@ test('an action in flight when the batch changes does not overwrite the new batc
   expect(calls.filter((c) => c.url === '/api/batches/b1/suggestions').length).toBe(1);
 });
 
+test('after a typed rule is applied the suggestions are refetched and a covered one stays gone', async () => {
+  render(<Harness batchId="b1" />);
+  await card();
+  const before = suggestionFetches();
+  fireEvent.change(screen.getByLabelText('Tell Jev how to sort'), { target: { value: 'archive news.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText('Got it, one rule.');
+  queue = [{ status: 200, body: [] }]; // the server now sees a rule covering news.com
+  fireEvent.click(screen.getByRole('button', { name: 'Apply rule' }));
+  expect(await screen.findByText('Saved. Moved 2 emails to proposals.')).toBeTruthy();
+  await waitFor(() => expect(suggestionFetches()).toBeGreaterThan(before));
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('region', { name: 'Suggested rule' })).toBeNull();
+});
+
 test('a suggestion that matches nothing in this batch says so', async () => {
   queue = [{ status: 200, body: [sug({ matches: 0 })] }];
   render(<Harness batchId="b1" />);
