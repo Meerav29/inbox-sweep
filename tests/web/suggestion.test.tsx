@@ -45,13 +45,13 @@ test('shows the sentence, the match line and three buttons for one suggestion', 
   await card();
   expect(screen.getByText("You've filed 4 emails from news.com to Archive. Make it a rule?")).toBeTruthy();
   expect(screen.getByText(/2 emails in this batch would be proposed/)).toBeTruthy();
-  for (const name of ['Apply rule', 'Not now', 'Never']) expect(screen.getByRole('button', { name })).toBeTruthy();
+  for (const name of ['Apply', 'Not now', 'Never suggest this']) expect(screen.getByRole('button', { name })).toBeTruthy();
 });
 
 test('Apply posts the rule, shows the saved reply and refetches', async () => {
   queue = [{ status: 200, body: [sug()] }, { status: 200, body: [] }];
   render(<Harness batchId="b1" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Apply rule' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
   expect(await screen.findByText('Saved. Moved 2 emails to proposals.')).toBeTruthy();
   expect(calls.find((c) => c.url === '/api/batches/b1/rules' && c.method === 'POST')?.body).toEqual({ rules: [rule] });
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Suggested rule' })).toBeNull());
@@ -60,7 +60,7 @@ test('Apply posts the rule, shows the saved reply and refetches', async () => {
 });
 
 test('Not now snoozes and Never dismisses for good, and the card goes after the refetch', async () => {
-  for (const [name, kind] of [['Not now', 'snooze'], ['Never', 'never']] as const) {
+  for (const [name, kind] of [['Not now', 'snooze'], ['Never suggest this', 'never']] as const) {
     calls = [];
     queue = [{ status: 200, body: [sug()] }, { status: 200, body: [] }];
     render(<Harness batchId="b1" />);
@@ -89,6 +89,29 @@ test('a failing suggestions request shows nothing and no error', async () => {
   expect(screen.queryByRole('region', { name: 'Suggested rule' })).toBeNull();
   expect(screen.queryByText('boom')).toBeNull();
   expect(screen.queryByRole('region', { name: 'Rule' })).toBeNull();
+});
+
+test('an action in flight when the batch changes does not overwrite the new batch', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const inner = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/suggestions/dismiss') await gate;
+    if (url === '/api/batches/b2/suggestions') {
+      calls.push({ url, method: 'GET' });
+      return new Response(JSON.stringify([sug({ domain: 'other.com' })]), { status: 200 });
+    }
+    return inner(url, init);
+  }));
+  const { rerender } = render(<Harness batchId="b1" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+  rerender(<Harness batchId="b2" />);
+  await screen.findByText(/from other.com/);
+  release();
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/suggestions/dismiss')).toBe(true));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.getByText(/from other.com/)).toBeTruthy();
+  expect(calls.filter((c) => c.url === '/api/batches/b1/suggestions').length).toBe(1);
 });
 
 test('a suggestion that matches nothing in this batch says so', async () => {

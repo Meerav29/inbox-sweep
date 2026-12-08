@@ -11,6 +11,8 @@ export function useSuggestion(batchId: string, chat: RuleChat) {
   const [list, setList] = useState<Suggestion[]>([]);
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
+  const batchRef = useRef(batchId);
+  batchRef.current = batchId;
 
   const refetch = useCallback(async () => {
     const mine = ++latest.current;
@@ -31,22 +33,25 @@ export function useSuggestion(batchId: string, chat: RuleChat) {
   const first = list[0] ?? null;
   const current = chat.pending || chat.reply ? null : first;
 
-  const run = async (act: (s: Suggestion) => Promise<void>) => {
+  const run = async (act: (s: Suggestion, same: () => boolean) => Promise<void>) => {
     if (!current || busy) return;
+    const started = batchId;
+    const same = () => batchRef.current === started;
     setBusy(true);
     try {
-      await act(current);
+      await act(current, same);
     } catch (e) {
-      chat.notify(e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.');
+      if (same()) chat.notify(e instanceof Error && e.message ? e.message : 'Something went wrong. Try again.');
     } finally {
-      await refetch();
+      if (same()) await refetch();
       setBusy(false);
     }
   };
 
-  const apply = () => run(async (s) => {
+  const apply = () => run(async (s, same) => {
     const r = await api.saveRules(batchId, [s.rule]);
     await chat.reload();
+    if (!same()) return;
     chat.notify(r.batchOpen
       ? `Saved. Moved ${r.moved} ${r.moved === 1 ? 'email' : 'emails'} to proposals.`
       : 'Saved for future batches. This batch was left alone.');
