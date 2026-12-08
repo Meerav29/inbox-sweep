@@ -17,7 +17,7 @@ import type { RuleParser } from '../../server/claude/ruleParser';
 import { loadConfig } from '../../server/config';
 import { parseDest } from '../../server/routes';
 import { oauthRoutes } from '../../server/mail/oauth';
-import type { BatchView, Email, JevAnswers, NewRule, QueueItem, Rule, RuleSaveResult, SessionEvent, SidekickPreview } from '../../shared/types';
+import type { BatchView, Email, JevAnswers, NewRule, QueueItem, Rule, RuleSaveResult, SessionEvent, SidekickPreview, Suggestion } from '../../shared/types';
 
 const PORT = 8787;
 const HOST = `localhost:${PORT}`;
@@ -1028,5 +1028,116 @@ describe('sidekick rules', () => {
     expect(await gone.json()).toEqual({ ok: true });
     expect(await rulesOf()).toEqual([]);
     expect((await del(`/api/rules/${id}`)).status).toBe(404);
+  });
+});
+
+// ---- suggested rules ----
+
+describe('suggestions', () => {
+  const DOMAIN = 'contoso.example.com';
+  const dec = (threadId: string, o: object) => ({ threadId, n: 1, subject: 's', fromName: 'f', dest: 'label:Travel' as const, who: 'you' as const,
+    important: false, star: false, opened: false, status: 'applied' as const, ...o });
+  /** `count` earlier applied batches in which the owner sent `domain` mail to `dest`. */
+  const pastChoices = (count: number, domain = DOMAIN, dest = 'label:Travel') => {
+    const sid = repo.createSession().id;
+    for (let i = 0; i < count; i++) {
+      const id = repo.createBatch(sid, 1).id;
+      repo.saveEmail(id, 1, { ...fixture[0], threadId: 't', fromAddress: `x${i}@${domain}` });
+      repo.saveDecision(id, dec('t', { dest }));
+      repo.setBatchStatus(id, 'applied');
+    }
+  };
+  const suggest = async (batchId: string) => {
+    const res = await call(`/api/batches/${batchId}/suggestions`);
+    expect(res.status).toBe(200);
+    return (await res.json()) as Suggestion[];
+  };
+  const dismiss = (body: unknown) => post('/api/suggestions/dismiss', body);
+
+  beforeEach(() => { repo.saveSettings({ folders: [{ name: 'Travel', enabled: true }] }); });
+
+  test('three past owner choices give one suggestion with the rule and its match count', async () => {
+    pastChoices(3);
+    const { batchId } = await start();
+    await runner().idle(batchId);
+    const got = await suggest(batchId);
+    expect(got).toHaveLength(1);
+    const rule = { match: { domain: DOMAIN }, action: { kind: 'file', folder: 'Travel' },
+      source: `Learned from your past choices: 3 emails from ${DOMAIN} to Travel` };
+    expect(got[0]).toMatchObject({ domain: DOMAIN, dest: 'label:Travel', count: 3, rule });
+    const expected = runner().previewRules(batchId, [rule as NewRule]).matches.length;
+    expect(expected).toBeGreaterThan(0);
+    expect(got[0].matches).toBe(expected);
+  });
+
+  test('archive and keep choices are worded with the plain label', async () => {
+    pastChoices(3, DOMAIN, 'archive');
+    const { batchId } = await start();
+    const [s] = await suggest(batchId);
+    expect(s.rule).toEqual({ match: { domain: DOMAIN }, action: { kind: 'archive' },
+      source: `Learned from your past choices: 3 emails from ${DOMAIN} to archive` });
+  });
+
+  test('two past choices are not enough', async () => {
+    pastChoices(2);
+    const { batchId } = await start();
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('a never dismissal hides it for good', async () => {
+    pastChoices(3);
+    const { batchId } = await start();
+    expect(await (await dismiss({ batchId, domain: DOMAIN, dest: 'label:Travel', kind: 'never' })).json()).toEqual({ ok: true });
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('a snooze hides it for this batch only', async () => {
+    pastChoices(3);
+    repo.saveSettings({ batchSize: 10 }); // leaves emails over for a second batch
+    const { batchId } = await start();
+    expect((await dismiss({ batchId, domain: DOMAIN, dest: 'label:Travel', kind: 'snooze' })).status).toBe(200);
+    expect(await suggest(batchId)).toEqual([]);
+    const next = await start();
+    expect(await suggest(next.batchId)).toHaveLength(1);
+  });
+
+  test('a suggestion for a folder that is not enabled or a label is dropped', async () => {
+    pastChoices(3, DOMAIN, 'label:Nowhere');
+    const { batchId } = await start();
+    expect(await suggest(batchId)).toEqual([]);
+    repo.saveSettings({ folders: [{ name: 'nowhere', enabled: true }] });
+    expect(await suggest(batchId)).toHaveLength(1); // folder names match case-insensitively
+  });
+
+  test('an existing rule for the domain suppresses it', async () => {
+    pastChoices(3);
+    repo.addRules([{ match: { domain: DOMAIN }, action: { kind: 'archive' }, source: 'mine' }]);
+    const { batchId } = await start();
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('an applied batch gets no suggestions', async () => {
+    pastChoices(3);
+    const { batchId } = await start();
+    await reviewAll(batchId);
+    expect((await post(`/api/batches/${batchId}/apply`)).status).toBe(200);
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('without a runtime the list is empty', async () => {
+    pastChoices(3);
+    const { batchId } = await start();
+    build({ ...services, runtime: () => null });
+    expect(await suggest(batchId)).toEqual([]);
+  });
+
+  test('a bad dismissal is a 400 and an unknown batch a 404', async () => {
+    const { batchId } = await start();
+    const ok = { batchId, domain: DOMAIN, dest: 'archive', kind: 'never' };
+    expect((await dismiss({ ...ok, kind: 'forever' })).status).toBe(400);
+    expect((await dismiss({ ...ok, domain: 7 })).status).toBe(400);
+    expect((await dismiss({ ...ok, dest: 'inbox' })).status).toBe(400);
+    expect((await dismiss({ ...ok, batchId: 'nope' })).status).toBe(404);
+    expect(repo.listDismissals()).toEqual([]);
   });
 });
