@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -386,5 +386,74 @@ describe('Repo rules', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('Repo ownerChoices and dismissals', () => {
+  let repo: Repo;
+  let sid: string;
+  beforeEach(() => { repo = new Repo(':memory:'); sid = repo.createSession().id; });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** One batch holding one decision whose email comes from `address`. */
+  const put = (address: string, d: Partial<Decision> = {}, opts: { dry?: boolean; status?: 'discarded' } = {}) => {
+    const { id } = repo.createBatch(sid, 1, opts.dry ?? false);
+    repo.saveEmail(id, 1, { ...email, threadId: 't', fromAddress: address });
+    repo.saveDecision(id, dec('t', { who: 'you', status: 'applied', dest: 'label:Travel', ...d }));
+    if (opts.status) repo.setBatchStatus(id, opts.status);
+    return id;
+  };
+
+  it('includes an applied owner decision with its sender domain and dest', () => {
+    put('Ann@Example.com');
+    expect(repo.ownerChoices()).toEqual([{ domain: 'example.com', dest: 'label:Travel' }]);
+  });
+
+  it('excludes jev, proposed, skipped and failed rows', () => {
+    put('a@a.com', { who: 'jev' });
+    put('b@b.com', { status: 'proposed' });
+    put('c@c.com', { status: 'skipped' });
+    put('d@d.com', { status: 'failed' });
+    expect(repo.ownerChoices()).toEqual([]);
+  });
+
+  it('excludes dry-run notes, dry-run batches and discarded batches', () => {
+    put('a@a.com', { note: 'dry run' });
+    put('b@b.com', {}, { dry: true });
+    put('c@c.com', {}, { status: 'discarded' });
+    expect(repo.ownerChoices()).toEqual([]);
+  });
+
+  it('skips an address with no @', () => {
+    put('nobody');
+    put('ok@ok.com');
+    expect(repo.ownerChoices()).toEqual([{ domain: 'ok.com', dest: 'label:Travel' }]);
+  });
+
+  it('orders a newer batch before an older one', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    put('old@old.com');
+    vi.setSystemTime(new Date('2026-01-02T00:00:00Z'));
+    put('new@new.com');
+    expect(repo.ownerChoices().map((c) => c.domain)).toEqual(['new.com', 'old.com']);
+  });
+
+  it('orders rows of one batch by n descending', () => {
+    const { id } = repo.createBatch(sid, 2);
+    repo.saveEmail(id, 1, { ...email, threadId: 'a', fromAddress: 'x@one.com' });
+    repo.saveEmail(id, 2, { ...email, threadId: 'b', fromAddress: 'x@two.com' });
+    repo.saveDecision(id, dec('a', { n: 1, who: 'you', status: 'applied' }));
+    repo.saveDecision(id, dec('b', { n: 2, who: 'you', status: 'applied' }));
+    expect(repo.ownerChoices().map((c) => c.domain)).toEqual(['two.com', 'one.com']);
+  });
+
+  it('round-trips both dismissal kinds', () => {
+    repo.addDismissal({ domain: 'a.com', dest: 'archive', kind: 'never', batchId: 'b1' });
+    repo.addDismissal({ domain: 'b.com', dest: 'label:Travel', kind: 'snooze', batchId: 'b2' });
+    expect(repo.listDismissals()).toEqual([
+      { domain: 'a.com', dest: 'archive', kind: 'never', batchId: 'b1' },
+      { domain: 'b.com', dest: 'label:Travel', kind: 'snooze', batchId: 'b2' },
+    ]);
   });
 });
