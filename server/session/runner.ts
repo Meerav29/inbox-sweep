@@ -1,10 +1,10 @@
 import { NOUL_IDS } from '../../shared/types';
 import type {
-  BatchStatus, BatchView, CardSpec, Decision, Dest, Email, JevAnswers, NoulId, Outcome, QueueItem, SessionEvent, Settings,
+  BatchStatus, BatchView, CardSpec, Decision, Dest, Email, JevAnswers, NewRule, NoulId, Outcome, QueueItem, Rule, SessionEvent, Settings,
 } from '../../shared/types';
 import type { JevClient } from '../jev/client';
 import { ageDays } from '../jev/questions';
-import { decide } from '../policy/decide';
+import { decideWithRules } from '../policy/rules';
 import { toCard } from '../cards/toCard';
 import { withTimeout } from '../claude/cardText';
 import type { CardText, CardTextWriter } from '../claude/cardText';
@@ -182,7 +182,8 @@ export class BatchRunner {
         continue;
       }
       this.setBody(s, t, fresh);
-      const o = decide(a, ageDays(fresh.date, this.now()), s.settings.thresholds);
+      const o = decideWithRules(a, ageDays(fresh.date, this.now()), s.settings.thresholds,
+        { fromAddress: fresh.fromAddress, subject: fresh.subject }, this.deps.repo.listRules()).outcome;
       const item = s.queue.list().find((q) => q.threadId === t);
       const important = item ? item.important : o.kind === 'queue' && o.card === 'important';
       s.outcomes.set(t, { kind: 'queue', card: important ? 'important' : 'filing', suggestKeep: o.kind === 'queue' && o.suggestKeep });
@@ -263,7 +264,8 @@ export class BatchRunner {
   }
 
   /** Board drag: records a human decision. Never writes to Gmail (apply does that). */
-  move(batchId: string, threadId: string, dest: Dest): void {
+  move(batchId: string, threadId: string, dest: Dest, opts?: { who?: 'jev' | 'you' }): void {
+    const who = opts?.who ?? 'you';
     const s = this.get(batchId);
     if (!s || (s.status !== 'running' && s.status !== 'reviewing')) return;
     // Apply runs outside the runner: the repo's status is the truth while (or after) it runs.
@@ -278,15 +280,15 @@ export class BatchRunner {
     if (existing?.status === 'auto_applied') {
       // Moving an auto-archive records the new dest only; apply undoes it in Gmail. Back to 'archive' = nothing to apply.
       // The status (and a 'dry run' note, which says the archive never happened) stay for apply to read.
-      this.setDecision(s, { ...existing, dest, who: 'you' });
+      this.setDecision(s, { ...existing, dest, who });
       return;
     }
     const isCurrent = s.current?.threadId === threadId;
     const item = isCurrent ? s.currentItem : s.queue.take(threadId) ?? null;
     const d: Decision = existing
-      ? { ...existing, dest, who: 'you', status: 'proposed' }
+      ? { ...existing, dest, who, status: 'proposed' }
       : {
-        threadId, n: entry.n, subject: entry.email.subject, fromName: entry.email.fromName, dest, who: 'you',
+        threadId, n: entry.n, subject: entry.email.subject, fromName: entry.email.fromName, dest, who,
         important: item?.important ?? false, star: false, opened: false, status: 'proposed',
       };
     delete d.note;
@@ -294,6 +296,27 @@ export class BatchRunner {
     if (isCurrent) this.clearCurrent(s);
     else if (item) this.persistQueue(s);
     this.checkDone(s);
+  }
+
+  /** What saved rules plus `extra` would change in this batch right now. Pure: writes nothing, emits nothing. */
+  previewRules(batchId: string, extra: NewRule[]): {
+    matches: { threadId: string; subject: string; to: Dest }[]; held: { threadId: string; subject: string; reason: string }[];
+  } {
+    const s = this.get(batchId);
+    if (!s) return { matches: [], held: [] };
+    const createdAt = this.now().toISOString();
+    const preview = extra.map((r, i): Rule => ({ ...r, id: `preview-${i}`, createdAt }));
+    return this.planRules(s, [...this.deps.repo.listRules(), ...preview]);
+  }
+
+  /** Re-evaluates the saved rules over the open batch and moves what they change (as Jev's proposals). Returns how many. */
+  applyRules(batchId: string): number {
+    const s = this.get(batchId);
+    const stored = this.deps.repo.batchStatus(batchId);
+    if (!s || (stored !== 'running' && stored !== 'reviewing')) return 0;
+    const { matches } = this.planRules(s, this.deps.repo.listRules());
+    for (const m of matches) this.move(batchId, m.threadId, m.to, { who: 'jev' });
+    return matches.length;
   }
 
   /** Reloads decisions and status from the repo (apply writes them there) and sends clients a snapshot. */
@@ -330,6 +353,31 @@ export class BatchRunner {
       if (all.length === 0) return;
       await Promise.allSettled(all);
     }
+  }
+
+  /**
+   * Which emails with a stored Jev answer `rules` would change: waiting cards, and Jev's own unapplied decisions
+   * (never the owner's, never applied/skipped/failed). Rule-held ones (a guard tripped) are reported, not changed.
+   */
+  private planRules(s: BatchState, rules: Rule[]) {
+    const matches: { threadId: string; subject: string; to: Dest }[] = [];
+    const held: { threadId: string; subject: string; reason: string }[] = [];
+    for (const [t, a] of s.jev) {
+      const entry = s.emails.get(t);
+      if (!entry) continue;
+      const d = this.deps.repo.decision(s.batchId, t) ?? s.decisions.get(t);
+      const waiting = s.queue.has(t) || s.current?.threadId === t;
+      if (!waiting && !(d && d.who === 'jev' && (d.status === 'proposed' || d.status === 'auto_applied'))) continue;
+      const { email } = entry;
+      const v = decideWithRules(a, ageDays(email.date, this.now()), s.settings.thresholds,
+        { fromAddress: email.fromAddress, subject: email.subject }, rules);
+      let to: Dest | undefined;
+      if (v.ruleId && !v.held && v.outcome.kind === 'proposed') to = v.outcome.dest;
+      else if (v.neverArchive && d?.dest === 'archive') to = 'keep';
+      if (to !== undefined) { if (waiting || d?.dest !== to) matches.push({ threadId: t, subject: email.subject, to }); }
+      else if (v.held) held.push({ threadId: t, subject: email.subject, reason: v.held.reason });
+    }
+    return { matches, held };
   }
 
   // ---- fetch pool ----
@@ -427,7 +475,8 @@ export class BatchRunner {
   }
 
   private async act(s: BatchState, n: number, email: Email, a: JevAnswers): Promise<void> {
-    const outcome = decide(a, ageDays(email.date, this.now()), s.settings.thresholds);
+    const outcome = decideWithRules(a, ageDays(email.date, this.now()), s.settings.thresholds,
+      { fromAddress: email.fromAddress, subject: email.subject }, this.deps.repo.listRules()).outcome;
     const base = { threadId: email.threadId, n, subject: email.subject, fromName: email.fromName, who: 'jev' as const,
       important: false, star: false, opened: false };
     if (outcome.kind === 'auto_archive') {
