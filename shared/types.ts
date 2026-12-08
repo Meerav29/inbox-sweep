@@ -80,3 +80,6 @@ export type Rule = NewRule & { id: string; createdAt: string };
 export type SidekickPreview = { reply: string; rules: NewRule[]; matches: { threadId: string; subject: string; to: Dest }[];
   held: { threadId: string; subject: string; reason: string }[]; batchOpen: boolean };
 export type RuleSaveResult = { saved: Rule[]; moved: number; batchOpen: boolean };
+export type OwnerChoice = { domain: string; dest: Dest };
+export type SuggestionDismissal = { domain: string; dest: Dest; kind: 'never' | 'snooze'; batchId: string };
+export type Suggestion = { domain: string; dest: Dest; count: number; rule: NewRule; matches: number };
