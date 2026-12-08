@@ -85,6 +85,32 @@ describe('decideWithRules', () => {
     expect(v.neverArchive).toBe(true);
     expect(v.outcome).toEqual({ kind: 'queue', card: 'filing', suggestKeep: true });
   });
+  test('never_archive still lets a matching file rule propose its folder', () => {
+    const v = decideWithRules(ans(), 30, T, EMAIL, [rule(pseg, { kind: 'never_archive' }), rule(pseg, { kind: 'file', folder: 'Notices' })]);
+    expect(v.outcome).toEqual({ kind: 'proposed', dest: 'label:Notices' });
+    expect(v.neverArchive).toBe(true);
+  });
+  test('never_archive still lets a matching keep rule propose keep', () => {
+    const v = decideWithRules(ans(), 30, T, EMAIL, [rule(pseg, { kind: 'never_archive' }), rule(pseg, { kind: 'keep' })]);
+    expect(v.outcome).toEqual({ kind: 'proposed', dest: 'keep' });
+    expect(v.neverArchive).toBe(true);
+  });
+  test('never_archive plus an archive rule on an auto-archive base gives the keep-suggested filing card', () => {
+    const a = ans();
+    expect(decide(a, 30, T)).toEqual({ kind: 'auto_archive' });
+    const v = decideWithRules(a, 30, T, EMAIL, [rule(pseg, { kind: 'never_archive' }), rule(pseg, { kind: 'archive' })]);
+    expect(v.outcome).toEqual({ kind: 'queue', card: 'filing', suggestKeep: true });
+    expect(v.neverArchive).toBe(true);
+  });
+  test('never_archive plus a file rule on a guard-tripped email is held and never archives', () => {
+    const a = ans({ financial_exception: 0.6 });
+    const f = rule(pseg, { kind: 'file', folder: 'Notices' });
+    const v = decideWithRules(a, 30, T, EMAIL, [rule(pseg, { kind: 'never_archive' }), f]);
+    expect(v.held).toEqual({ ruleId: f.id, reason: 'looks like a payment or money matter' });
+    expect(v.outcome.kind).not.toBe('auto_archive');
+    expect(v.outcome).not.toEqual({ kind: 'proposed', dest: 'archive' });
+    expect(v.neverArchive).toBe(true);
+  });
   test('newest createdAt wins between two file rules', () => {
     const v = decideWithRules(ans(), 10, T, EMAIL, [
       rule(pseg, { kind: 'file', folder: 'Old' }, '2026-12-01T00:00:00Z'),

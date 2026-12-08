@@ -49,14 +49,18 @@ export function decideWithRules(a: JevAnswers, ageDays: number, t: Thresholds, e
   if (matching.length === 0) return { outcome: base };
 
   const never = matching.find((r) => r.action.kind === 'never_archive');
-  if (never) {
-    const wouldArchive = base.kind === 'auto_archive' || (base.kind === 'proposed' && base.dest === 'archive');
-    const outcome: Outcome = wouldArchive ? { kind: 'queue', card: 'filing', suggestKeep: true } : base;
-    return { outcome, ruleId: never.id, neverArchive: true };
-  }
+  // never_archive cancels archive rules and any archive outcome; file and keep rules still apply.
+  const downgrade = (o: Outcome): Outcome =>
+    never && (o.kind === 'auto_archive' || (o.kind === 'proposed' && o.dest === 'archive'))
+      ? { kind: 'queue', card: 'filing', suggestKeep: true }
+      : o;
+  const flag = never ? { neverArchive: true as const } : {};
 
-  const winner = [...matching].sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+  const candidates = matching.filter((r) => r.action.kind !== 'never_archive' && !(never && r.action.kind === 'archive'));
+  const winner = [...candidates].sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+  if (!winner) return { outcome: downgrade(base), ruleId: never!.id, ...flag };
+
   const reason = guardReason(a, t);
-  if (reason) return { outcome: base, held: { ruleId: winner.id, reason } };
-  return { outcome: { kind: 'proposed', dest: destFor(winner)! }, ruleId: winner.id };
+  if (reason) return { outcome: downgrade(base), held: { ruleId: winner.id, reason }, ...flag };
+  return { outcome: { kind: 'proposed', dest: destFor(winner)! }, ruleId: winner.id, ...flag };
 }
