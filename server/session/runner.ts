@@ -276,6 +276,8 @@ export class BatchRunner {
     // Apply writes decisions straight to the repo, so in-memory ones can be stale: the stored one wins.
     const existing = this.deps.repo.decision(batchId, threadId) ?? s.decisions.get(threadId);
     // Skipped/failed threads aren't safe to re-propose blind; applied ones are already done in Gmail.
+    // The owner's decisions are never changed by Jev (applyRules also filters these out).
+    if (existing?.who === 'you' && who === 'jev') return;
     if (existing && (existing.status === 'skipped' || existing.status === 'failed' || existing.status === 'applied')) return;
     if (existing?.status === 'auto_applied') {
       // Moving an auto-archive records the new dest only; apply undoes it in Gmail. Back to 'archive' = nothing to apply.
@@ -482,6 +484,7 @@ export class BatchRunner {
     if (outcome.kind === 'auto_archive') {
       const d: Decision = { ...base, dest: 'archive', status: 'auto_applied' };
       // Checked right before the write: the batch's own setting, or dry run switched on since it started.
+      // Known gap: a rule saved while this archive write is in flight does not re-plan this email.
       if (s.dryRun || this.deps.repo.getSettings().dryRun) d.note = 'dry run';
       else {
         try {

@@ -865,7 +865,7 @@ describe('fix round 1', () => {
 // ---- sidekick rules ----
 
 describe('sidekick rules', () => {
-  const ALL: NewRule = { match: { minAgeDays: 0 }, action: { kind: 'archive' }, source: 'archive it all' };
+  const ALL: NewRule = { match: { minAgeDays: 1 }, action: { kind: 'archive' }, source: 'archive it all' };
   const MSG = 'archive it all';
   const withParser = (parser: RuleParser | null): void => {
     const s = fakeServices({ repo, hub, fixture: raw, now, concurrency: 2 });
@@ -895,6 +895,29 @@ describe('sidekick rules', () => {
     expect((await post(`/api/batches/${batchId}/sidekick`, { message: '   ' })).status).toBe(400);
     expect((await post(`/api/batches/${batchId}/sidekick`, { message: 7 })).status).toBe(400);
     expect((await post(`/api/batches/${batchId}/sidekick`, {})).status).toBe(400);
+  });
+
+  test('sidekick accepts a message of exactly 2000 characters and rejects 2001', async () => {
+    withParser(new FakeRuleParser());
+    const { batchId } = await start();
+    expect((await post(`/api/batches/${batchId}/sidekick`, { message: 'a'.repeat(2000) })).status).toBe(200);
+    const res = await post(`/api/batches/${batchId}/sidekick`, { message: 'a'.repeat(2001) });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/2000/);
+  });
+
+  test('sidekick offers the parser enabled folders plus Gmail labels, deduped case-insensitively', async () => {
+    const seen: string[][] = [];
+    const spy: RuleParser = { parse: async (_m, folders) => { seen.push(folders); return { reply: 'ok', rules: [] }; } };
+    withParser(spy);
+    const { batchId } = await start();
+    const enabled = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
+    expect((await post(`/api/batches/${batchId}/sidekick`, { message: MSG })).status).toBe(200);
+    const got = seen[0];
+    for (const f of enabled) expect(got).toContain(f);
+    const extra = got.filter((n) => !enabled.includes(n));
+    expect(extra.length).toBeGreaterThan(0); // at least one Gmail label that is not an enabled folder
+    expect(new Set(got.map((n) => n.toLowerCase())).size).toBe(got.length);
   });
 
   test('sidekick without an Anthropic key is a 503', async () => {

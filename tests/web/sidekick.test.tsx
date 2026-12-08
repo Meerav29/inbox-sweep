@@ -67,6 +67,14 @@ test('Enter sends, Shift+Enter does not', async () => {
   expect(box().value).toBe('');
 });
 
+test('Enter during IME composition does not send, and the box is capped at 2000 characters', async () => {
+  render(<Sidekick batchId="b1" />);
+  fireEvent.change(box(), { target: { value: 'konnichiwa' } });
+  fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+  expect(calls.some((c) => c.url.endsWith('/sidekick'))).toBe(false);
+  expect(box().maxLength).toBe(2000);
+});
+
 test('Apply saves the previewed rules and says what moved, then refreshes the rules', async () => {
   render(<Sidekick batchId="b1" />);
   await send();

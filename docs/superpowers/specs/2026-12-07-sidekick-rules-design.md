@@ -4,7 +4,7 @@ Date: 2026-12-07. Status: draft, awaiting owner approval.
 
 ## Intent and why
 
-inbox-sweep sorts mail in batches: Jev scores each email, `decide()` turns the scores into auto-archive, a proposal, or a review card. Today the only way to change how it sorts is to edit thresholds or edit `server/policy/decide.ts` (the owner's LinkedIn/Experian/Waymo rules are hardcoded there).
+inbox-sweep sorts mail in batches: Jev scores each email, `decide()` turns the scores into auto-archive, a proposal, or a review card. Today the only way to change how it sorts is to edit thresholds or edit `server/policy/decide.ts` (local owner rules are hardcoded there).
 
 The sidekick is a chat in the session UI. The owner types an instruction in plain English ("all PSE&G notices should be archived", "never archive anything from my landlord"). Claude turns it into a **structured rule**, shows what it understood and what it would change in the current batch, and on confirmation saves it. The rule applies to the current batch right away and to every later batch until deleted. The sorter improves through the owner's own words, with no code edits.
 

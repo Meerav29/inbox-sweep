@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { ClaudeRuleParser, FakeRuleParser } from '../../../server/claude/ruleParser';
 
@@ -69,9 +69,28 @@ describe('ClaudeRuleParser', () => {
     expect(calls[0].system).toContain('never_archive');
   });
 
-  it('returns the apology when the client throws', async () => {
-    const client = { messages: { create: async () => { throw new Error('boom'); } } } as unknown as Anthropic;
-    expect(await new ClaudeRuleParser('k', 'm', client).parse(MESSAGE, [])).toEqual({ reply: APOLOGY, rules: [] });
+  describe('client failures', () => {
+    afterEach(() => vi.restoreAllMocks());
+    const UNREACHABLE = "I couldn't reach Claude just now. Try again in a moment.";
+
+    it('says Claude could not be reached when the client throws, and logs only the message', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const client = { messages: { create: async () => { throw new Error('rate limited'); } } } as unknown as Anthropic;
+      const out = await new ClaudeRuleParser('sk-secret-key', 'm', client).parse(MESSAGE, []);
+      expect(out).toEqual({ reply: UNREACHABLE, rules: [] });
+      expect(warn).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).toContain('rate limited');
+      expect(logged).not.toContain('sk-secret-key');
+      expect(logged).not.toContain(MESSAGE);
+    });
+
+    it('keeps the apology for unparseable output and does not warn', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { client } = stub('nonsense');
+      expect(await new ClaudeRuleParser('k', 'm', client).parse(MESSAGE, [])).toEqual({ reply: APOLOGY, rules: [] });
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });
 

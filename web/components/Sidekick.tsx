@@ -97,10 +97,10 @@ export function Sidekick({ batchId }: { batchId: string }) {
       </div>
       <div className="sk-compose">
         <textarea
-          aria-label="Message to the sidekick" rows={2} value={text} disabled={busy}
+          aria-label="Message to the sidekick" rows={2} maxLength={2000} value={text} disabled={busy}
           placeholder="Describe a rule"
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
         />
         <button type="button" className="btn dark" disabled={busy || !text.trim()} onClick={() => void send()}>Send</button>
       </div>

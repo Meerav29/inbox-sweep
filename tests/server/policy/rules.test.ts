@@ -148,6 +148,46 @@ describe('validateNewRules', () => {
   });
 });
 
+describe('validateNewRules normalisation and strictness', () => {
+  const one = (match: unknown) => validateNewRules([{ match, action: { kind: 'archive' } }], []);
+  test.each([
+    ['@pseg.com', 'pseg.com'], ['PSEG.com.', 'pseg.com'], ['a@pseg.com', 'pseg.com'], ['  @News.Example.com. ', 'news.example.com'],
+  ])('cleans domain %s', (input, want) => {
+    const { rules, problems } = one({ domain: input });
+    expect(problems).toEqual([]);
+    expect(rules[0].match).toEqual({ domain: want });
+  });
+  test('extracts the address from Name <addr>', () => {
+    expect(one({ sender: 'Name <A@B.com>' }).rules[0].match).toEqual({ sender: 'a@b.com' });
+  });
+  test.each(['pseg', 'pseg .com', 'a b.com'])('rejects domain %s', (d) => {
+    const { rules, problems } = one({ domain: d });
+    expect(rules).toEqual([]);
+    expect(problems).toHaveLength(1);
+  });
+  test('coerces a string subjectAny and a numeric-string minAgeDays', () => {
+    expect(one({ domain: 'a.com', subjectAny: 'bill', minAgeDays: '30' }).rules[0].match)
+      .toEqual({ domain: 'a.com', subjectAny: ['bill'], minAgeDays: 30 });
+  });
+  test.each([
+    [{ domain: 'a.com', subjectAny: [1, 2] }],
+    [{ domain: 'a.com', subjectAny: 5 }],
+    [{ domain: 'a.com', minAgeDays: -3 }],
+    [{ domain: 'a.com', minAgeDays: 'soon' }],
+    [{ domain: 'a.com', minAgeDays: Infinity }],
+    [{ domain: 'a.com', minAgeDays: true }],
+  ])('drops the rule (not the field) for bad optional field %j', (match) => {
+    const { rules, problems } = one(match);
+    expect(rules).toEqual([]);
+    expect(problems).toHaveLength(1);
+  });
+  test('minAgeDays 0 counts as not provided', () => {
+    expect(one({ minAgeDays: 0 }).rules).toEqual([]);
+    expect(one({ minAgeDays: 0 }).problems).toHaveLength(1);
+    expect(one({ domain: 'a.com', minAgeDays: 0 }).rules[0].match).toEqual({ domain: 'a.com' });
+  });
+});
+
 describe('describeRule', () => {
   test('reads plainly', () => {
     expect(describeRule({ match: { domain: 'pseg.com' }, action: { kind: 'archive' }, source: '' })).toBe('from pseg.com → archive');

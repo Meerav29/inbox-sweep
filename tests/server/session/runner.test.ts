@@ -302,6 +302,13 @@ test('the pool never runs more than `concurrency` jev calls at once', async () =
   expect(runner.view(id).read).toBe(N);
 });
 
+test("Jev's move never changes a decision the owner made", async () => {
+  const id = await runner.start(sessionId); await settle();
+  runner.move(id, 't20', 'keep');
+  runner.move(id, 't20', 'archive', { who: 'jev' });
+  expect(runner.view(id).decisions.find((d) => d.threadId === 't20')).toMatchObject({ dest: 'keep', who: 'you', status: 'proposed' });
+});
+
 test('move sets a board decision without touching gmail', async () => {
   const id = await runner.start(sessionId); await settle();
   const logBefore = [...mail.log];

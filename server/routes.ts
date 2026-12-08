@@ -390,15 +390,23 @@ export function apiRoutes(deps: ApiDeps): Hono {
     return c.json({ ok: true });
   }));
 
+  /** Where a rule may file mail: the enabled folders plus existing Gmail labels. A failed label lookup just leaves the folders. */
+  async function ruleTargets(): Promise<string[]> {
+    const names = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
+    const labels = await services.mail()?.listLabels().catch(() => [] as string[]) ?? [];
+    const seen = new Set<string>();
+    return [...names, ...labels].filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+  }
+
   app.post('/api/batches/:id/sidekick', route(async (c) => {
     const b = await jsonBody(c);
     const id = param(c, 'id');
     const status = known(id);
     if (typeof b.message !== 'string' || b.message.trim() === '') throw bad('message must be a non-empty string');
+    if (b.message.length > 2000) throw bad('That message is too long. Keep it under 2000 characters.');
     const parser = services.ruleParser();
     if (!parser) throw new HttpError(503, 'The sidekick needs an Anthropic key');
-    const folders = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
-    const { reply, rules } = await parser.parse(b.message, folders);
+    const { reply, rules } = await parser.parse(b.message, await ruleTargets());
     const batchOpen = OPEN.includes(status);
     if (!batchOpen) return c.json<SidekickPreview>({ reply, rules, matches: [], held: [], batchOpen });
     const rt = needRuntime();
@@ -411,10 +419,7 @@ export function apiRoutes(deps: ApiDeps): Hono {
     const b = await jsonBody(c);
     const id = param(c, 'id');
     known(id);
-    const names = repo.getSettings().folders.filter((f) => f.enabled).map((f) => f.name);
-    // Gmail labels are valid targets too; a failed lookup just leaves the enabled folders.
-    const labels = await services.mail()?.listLabels().catch(() => [] as string[]) ?? [];
-    const { rules, problems } = validateNewRules(b.rules, [...new Set([...names, ...labels])]);
+    const { rules, problems } = validateNewRules(b.rules, await ruleTargets());
     if (problems.length > 0 || rules.length === 0) throw bad(problems.join(' ') || 'rules must be a non-empty array');
     const rt = services.runtime();
     // Load the batch before saving, so a load failure persists nothing.

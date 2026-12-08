@@ -6,6 +6,7 @@ export type ParsedRules = { reply: string; rules: NewRule[] };
 export interface RuleParser { parse(message: string, folders: string[]): Promise<ParsedRules> }
 
 const APOLOGY = "Sorry, I couldn't read that. Try rephrasing.";
+const UNREACHABLE = "I couldn't reach Claude just now. Try again in a moment.";
 
 const SYSTEM = `You turn an email owner's chat message into structured inbox rules. You see only their message and their folder names, never any email.
 Reply with JSON only, no other text: {"reply": string, "rules": [...]}.
@@ -39,22 +40,25 @@ export class ClaudeRuleParser implements RuleParser {
     this.client = client ?? new Anthropic({ apiKey });
   }
   async parse(message: string, folders: string[]): Promise<ParsedRules> {
+    let res;
     try {
-      const res = await this.client.messages.create({
+      res = await this.client.messages.create({
         model: this.model, max_tokens: 800, system: SYSTEM,
         messages: [{ role: 'user', content: `Folders: ${folders.length ? folders.join(', ') : '(none)'}\nMessage: ${message}` }],
       });
-      const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      const parsed = parseReply(text);
-      if (!parsed) return { reply: APOLOGY, rules: [] };
-      const { rules, problems } = validateNewRules(parsed.rules, folders);
-      return {
-        reply: [parsed.reply, ...problems].join(' '),
-        rules: rules.map((r) => ({ ...r, source: message })),
-      };
-    } catch {
-      return { reply: APOLOGY, rules: [] };
+    } catch (e) {
+      // The message only: never the key or the request body.
+      console.warn(`Sidekick: the Claude call failed: ${e instanceof Error ? e.message : 'unknown error'}`);
+      return { reply: UNREACHABLE, rules: [] };
     }
+    const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+    const parsed = parseReply(text);
+    if (!parsed) return { reply: APOLOGY, rules: [] };
+    const { rules, problems } = validateNewRules(parsed.rules, folders);
+    return {
+      reply: [parsed.reply, ...problems].join(' '),
+      rules: rules.map((r) => ({ ...r, source: message })),
+    };
   }
 }
 
