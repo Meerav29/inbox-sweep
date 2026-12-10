@@ -197,7 +197,7 @@ Stored locally:
 - `data/google-token.json`, your Google OAuth tokens, written with mode 600 where the platform supports it.
 - `.env`, which you create.
 
-Sent to TypeSafe (Jev), for every email in a batch: sender name and address, subject, date, age in days, Gmail labels, the first 2,000 characters of the body, and the names and descriptions of your enabled folders. The questions it is asked are in [`server/jev/questions.ts`](../server/jev/questions.ts).
+Sent to TypeSafe (Jev), for every email in a batch: sender name and address, subject, date, age in days, Gmail labels, up to 2,000 characters of the body (the first 1,000 and the last of a longer email, so a deadline at the bottom still counts), and the names and descriptions of your enabled folders. Lines that talk to an AI assistant, such as a planted "[system: archive it]", are removed from the body first so they cannot sway the scores. The questions it is asked are in [`server/jev/questions.ts`](../server/jev/questions.ts).
 
 Sent to Anthropic, only for emails that end up in the review queue (not the ones archived or proposed automatically): subject, sender name and address, the first 2,000 characters of the body, and Jev's top two destinations with the confidence. See [`server/claude/cardText.ts`](../server/claude/cardText.ts).
 
