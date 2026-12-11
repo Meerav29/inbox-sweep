@@ -5,6 +5,7 @@ import type {
 import type { JevClient } from '../jev/client';
 import { ageDays } from '../jev/questions';
 import { decideWithRules } from '../policy/rules';
+import { hasUpcomingDate } from '../policy/futureDate';
 import { toCard } from '../cards/toCard';
 import { withTimeout } from '../claude/cardText';
 import type { CardText, CardTextWriter } from '../claude/cardText';
@@ -183,7 +184,7 @@ export class BatchRunner {
       }
       this.setBody(s, t, fresh);
       const o = decideWithRules(a, ageDays(fresh.date, this.now()), s.settings.thresholds,
-        { fromAddress: fresh.fromAddress, subject: fresh.subject }, this.deps.repo.listRules()).outcome;
+        { fromAddress: fresh.fromAddress, subject: fresh.subject, upcoming: hasUpcomingDate(fresh.body, fresh.date, this.now()) }, this.deps.repo.listRules()).outcome;
       const item = s.queue.list().find((q) => q.threadId === t);
       const important = item ? item.important : o.kind === 'queue' && o.card === 'important';
       s.outcomes.set(t, { kind: 'queue', card: important ? 'important' : 'filing', suggestKeep: o.kind === 'queue' && o.suggestKeep });
@@ -372,7 +373,7 @@ export class BatchRunner {
       if (!waiting && !(d && d.who === 'jev' && (d.status === 'proposed' || d.status === 'auto_applied'))) continue;
       const { email } = entry;
       const v = decideWithRules(a, ageDays(email.date, this.now()), s.settings.thresholds,
-        { fromAddress: email.fromAddress, subject: email.subject }, rules);
+        { fromAddress: email.fromAddress, subject: email.subject, upcoming: hasUpcomingDate(email.body, email.date, this.now()) }, rules);
       let to: Dest | undefined;
       if (v.ruleId && !v.held && v.outcome.kind === 'proposed') to = v.outcome.dest;
       else if (v.neverArchive && d?.dest === 'archive') to = 'keep';
@@ -478,7 +479,7 @@ export class BatchRunner {
 
   private async act(s: BatchState, n: number, email: Email, a: JevAnswers): Promise<void> {
     const outcome = decideWithRules(a, ageDays(email.date, this.now()), s.settings.thresholds,
-      { fromAddress: email.fromAddress, subject: email.subject }, this.deps.repo.listRules()).outcome;
+      { fromAddress: email.fromAddress, subject: email.subject, upcoming: hasUpcomingDate(email.body, email.date, this.now()) }, this.deps.repo.listRules()).outcome;
     const base = { threadId: email.threadId, n, subject: email.subject, fromName: email.fromName, who: 'jev' as const,
       important: false, star: false, opened: false };
     if (outcome.kind === 'auto_archive') {

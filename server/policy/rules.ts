@@ -3,7 +3,7 @@ import type { Dest, JevAnswers, NewRule, Outcome, Rule, Thresholds } from '../..
 
 export type RuleVerdict = { outcome: Outcome; ruleId?: string; neverArchive?: boolean; held?: { ruleId: string; reason: string } };
 
-type EmailFacts = { fromAddress: string; subject: string };
+type EmailFacts = { fromAddress: string; subject: string; upcoming?: boolean };
 
 export function ruleMatches(r: NewRule, email: EmailFacts, ageDays: number): boolean {
   const { domain, sender, subjectAny, minAgeDays } = r.match;
@@ -44,7 +44,7 @@ function destFor(r: NewRule): Dest | undefined {
 
 /** Rules only ever propose: the ordinary decide() outcome stands whenever a guard trips. */
 export function decideWithRules(a: JevAnswers, ageDays: number, t: Thresholds, email: EmailFacts, rules: Rule[]): RuleVerdict {
-  const base = decide(a, ageDays, t);
+  const base = decide(a, ageDays, t, email.upcoming);
   const matching = rules.filter((r) => ruleMatches(r, email, ageDays));
   if (matching.length === 0) return { outcome: base };
 
