@@ -42,3 +42,15 @@ test('no date, no upcoming; far-future dates beyond a year are ignored', () => {
   expect(up('Copyright 2031-01-01 Example Inc.')).toBe(false);
   expect(up('Call 555/12/34 for help')).toBe(false);
 });
+
+test('a year-less late-year date in early-year mail is last year, not upcoming', () => {
+  expect(hasUpcomingDate('Statement for December 20 is ready', '2026-01-03T10:00:00Z', new Date('2026-01-05T12:00:00Z'))).toBe(false);
+  expect(hasUpcomingDate('Your order of November 20 shipped', '2026-01-03T10:00:00Z', new Date('2026-01-05T12:00:00Z'))).toBe(false);
+  expect(hasUpcomingDate('Your trial ends January 20', '2026-01-03T10:00:00Z', new Date('2026-01-05T12:00:00Z'))).toBe(true);
+});
+test('fractions, prices and the verb "may" are not dates', () => {
+  expect(up('Mix 1/2 cup sugar with 3/4 cup flour.')).toBe(false);
+  expect(up('Now $12/15 per month.')).toBe(false);
+  expect(up('You may 5 times retry.')).toBe(false);
+  expect(up('Registration closes May 20.')).toBe(true);
+});

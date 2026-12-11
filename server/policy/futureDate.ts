@@ -9,7 +9,7 @@ const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frida
 
 const MONTH_DAY = new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`, 'gi');
 const DAY_MONTH = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}\\b\\.?(?:,?\\s+(\\d{4}))?`, 'gi');
-const NUMERIC = /(?<![\d/.-])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d/])/g;
+const NUMERIC = /(?<![\d/.$-])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d/]|\s*(?:cups?|tsp|tbsp|of\b|inch|oz\b|lbs?\b|%))/gi;
 const ISO = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const WEEKDAY = new RegExp(`\\b(?:this|next|on)\\s+(${WEEKDAYS.join('|')})\\b`, 'gi');
 
@@ -34,7 +34,9 @@ export function hasUpcomingDate(text: string, sentIso: string, now: Date): boole
     const y = new Date(sent).getUTCFullYear();
     const t = utc(y, m, d);
     if (t === undefined) return undefined;
-    return t < sentDay - 45 * DAY ? utc(y + 1, m, d) : t;
+    if (t < sentDay - 45 * DAY) return utc(y + 1, m, d);
+    if (t > sentDay + 320 * DAY) return utc(y - 1, m, d); // a Dec date in January mail is last December
+    return t;
   };
   const withYear = (y: string | undefined, m: number, d: number): number | undefined => {
     if (y === undefined) return noYear(m, d);
@@ -42,8 +44,10 @@ export function hasUpcomingDate(text: string, sentIso: string, now: Date): boole
     return utc(y.length === 2 ? 2000 + n : n, m, d);
   };
 
-  for (const x of text.matchAll(MONTH_DAY)) if (upcoming(withYear(x[3], monthIndex(x[1]), Number(x[2])))) return true;
-  for (const x of text.matchAll(DAY_MONTH)) if (upcoming(withYear(x[3], monthIndex(x[2]), Number(x[1])))) return true;
+  // "may" is a month only when written "May"; lower case is the verb.
+  const isMonth = (name: string): boolean => name.toLowerCase() !== 'may' || name[0] === 'M';
+  for (const x of text.matchAll(MONTH_DAY)) if (isMonth(x[1]) && upcoming(withYear(x[3], monthIndex(x[1]), Number(x[2])))) return true;
+  for (const x of text.matchAll(DAY_MONTH)) if (isMonth(x[2]) && upcoming(withYear(x[3], monthIndex(x[2]), Number(x[1])))) return true;
   for (const x of text.matchAll(ISO)) if (upcoming(utc(Number(x[1]), Number(x[2]) - 1, Number(x[3])))) return true;
   for (const x of text.matchAll(NUMERIC)) {
     const a = Number(x[1]), b = Number(x[2]);
