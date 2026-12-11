@@ -97,3 +97,14 @@ test('junk rule does not fire when guarded', () =>
   expect(decide(ans({ nouls: { important: 0.6, stale: 0.05 }, destination: { choice: 'label:Travel', confidence: 0.4, probabilities: { keep: 0.05 } } }), 30, T).kind).toBe('queue'));
 test('archive confidence below 0.85 with keep unlikely is junk and auto-archives', () =>
   expect(decide(ans({ destination: { choice: 'archive', confidence: 0.84, probabilities: { keep: 0.05 } } }), 30, T)).toEqual({ kind: 'auto_archive' }));
+
+test('upcoming date holds an auto-archive that is not a clear promo', () =>
+  expect(decide(ans({ nouls: { bulk_marketing: 0.78 } }), 10, T, true)).toEqual({ kind: 'queue', card: 'filing', suggestKeep: true }));
+test('without an upcoming date the same mail still auto-archives', () =>
+  expect(decide(ans({ nouls: { bulk_marketing: 0.78 } }), 10, T, false)).toEqual({ kind: 'auto_archive' }));
+test('a clear promo (bulk >= 0.95) still auto-archives despite a future date', () =>
+  expect(decide(ans({ nouls: { bulk_marketing: 0.97 } }), 10, T, true)).toEqual({ kind: 'auto_archive' }));
+test('upcoming date holds stale and dev-bot auto-archives too', () => {
+  expect(decide(ans({ nouls: { bulk_marketing: 0.1, dev_bot: 0.95 } }), 10, T, true).kind).toBe('queue');
+  expect(decide(ans({ nouls: { bulk_marketing: 0.1, stale: 0.95 } }), 20, T, true).kind).toBe('queue');
+});

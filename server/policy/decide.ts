@@ -51,7 +51,19 @@ export function triageSaysArchive(n: Record<NoulId, number>, ageDays: number, re
   return false;
 }
 
-export function decide(a: JevAnswers, ageDays: number, t: Thresholds): Outcome {
+// Mail that names an upcoming date is held from auto-archive unless Jev is sure it is a promo.
+const UPCOMING_PROMO_MIN = 0.95;
+
+/** `upcoming`: the body mentions a date that has not passed yet (see futureDate.ts). */
+export function decide(a: JevAnswers, ageDays: number, t: Thresholds, upcoming = false): Outcome {
+  const o = decideOnScores(a, ageDays, t);
+  if (upcoming && o.kind === 'auto_archive' && a.nouls.bulk_marketing < UPCOMING_PROMO_MIN) {
+    return { kind: 'queue', card: 'filing', suggestKeep: true };
+  }
+  return o;
+}
+
+function decideOnScores(a: JevAnswers, ageDays: number, t: Thresholds): Outcome {
   if (a.failed) return { kind: 'queue', card: 'filing', suggestKeep: false };
 
   const n = a.nouls;
