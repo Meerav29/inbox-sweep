@@ -75,3 +75,27 @@ The rules live in [`server/policy/decide.ts`](server/policy/decide.ts), and the 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Optional local WAV to editable text
+
+Run this standalone helper from the repository root with a trusted local service executable.
+It runs independently of inbox sorting and requires no mail accounts. For example, to
+open the result in an unsaved Vim buffer, replace the executable variable with your own:
+
+```sh
+node tools/transcribe.mjs reply.wav "$LOCAL_SERVICE_EXE" | vim -n -i NONE -
+```
+
+Supply an absolute executable path followed by any required arguments. Use a direct
+foreground process that runs offline and exits on stdin EOF. Avoid secrets in arguments.
+The helper passes a limited environment and a fresh 64-character hex token on stdin
+followed by a newline. The service must print one line like `{"port":49152}` after
+binding a private ephemeral port on 127.0.0.1. It must accept a bearer-authenticated
+POST to `/v1/transcribe` with raw `audio/wav` and respond with HTTP 200, Content-Length,
+`application/json` and `{"schema_version":1,"text":"Edit me"}`.
+
+Use a regular RIFF WAV file up to 16 MiB. The service validates the audio. The helper
+allows 180 seconds for startup and transcription and 64 KiB for the response. It writes
+UTF-8 text to stdout only on success. Review it before use. Terminals and editors may
+retain text. Use only on a trusted computer. Run the synthetic test with
+`node --test tools/check-transcribe.mjs`.
